@@ -79,16 +79,26 @@ class MapHudPolicyTest {
 
     @Test
     fun `sizes are a share of the short side`() {
-        // 640dp tablet short side: 8% / 10% / 12%.
-        assertEquals(51.2f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.SMALL, 640f), 0.01f)
+        // 640dp tablet short side: 6% / 10% / 16%.
+        assertEquals(38.4f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.SMALL, 640f), 0.01f)
         assertEquals(64f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.MEDIUM, 640f), 0.01f)
-        assertEquals(76.8f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.LARGE, 640f), 0.01f)
+        assertEquals(102.4f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.LARGE, 640f), 0.01f)
     }
 
     @Test
-    fun `size never drops below a gloved touch target or blows up`() {
-        assertEquals(48f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.SMALL, 360f), 0.01f)
-        assertEquals(96f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.LARGE, 2000f), 0.01f)
+    fun `sizes stay distinct on a small phone`() {
+        val s = MapHudPolicy.hexWidthDp(MapHudPolicy.Size.SMALL, 360f)
+        val m = MapHudPolicy.hexWidthDp(MapHudPolicy.Size.MEDIUM, 360f)
+        val l = MapHudPolicy.hexWidthDp(MapHudPolicy.Size.LARGE, 360f)
+        assertEquals(36f, s, 0.01f)
+        assertEquals(48f, m, 0.01f)
+        assertEquals(64f, l, 0.01f)
+    }
+
+    @Test
+    fun `size is floored per tier and capped on huge displays`() {
+        assertEquals(36f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.SMALL, 200f), 0.01f)
+        assertEquals(120f, MapHudPolicy.hexWidthDp(MapHudPolicy.Size.LARGE, 2000f), 0.01f)
     }
 
     @Test

@@ -19,16 +19,19 @@ object MapHudPolicy {
 
     /**
      * Operator size choice. Each is a share of the screen's shorter side,
-     * so buttons scale with the device; [minDp] keeps every size a usable
-     * (gloved) touch target and [maxDp] stops a huge display from
-     * producing a hex that hides the map.
+     * so buttons scale with the device, with a per-size floor so the three
+     * choices stay visibly distinct even on a small phone (a single shared
+     * floor collapses them all to the same width). [minDp] keeps each size
+     * a usable touch target for its tier; [MAX_HEX_WIDTH_DP] stops a huge
+     * display from producing a hex that hides the map.
      */
     enum class Size(
         val fraction: Float,
+        val minDp: Float,
     ) {
-        SMALL(0.08f),
-        MEDIUM(0.10f),
-        LARGE(0.12f),
+        SMALL(0.06f, 36f),
+        MEDIUM(0.10f, 48f),
+        LARGE(0.16f, 64f),
         ;
 
         companion object {
@@ -36,8 +39,9 @@ object MapHudPolicy {
         }
     }
 
-    const val MIN_HEX_WIDTH_DP = 48f
-    const val MAX_HEX_WIDTH_DP = 96f
+    /** Smallest hex any size can produce (the SMALL floor). */
+    const val MIN_HEX_WIDTH_DP = 36f
+    const val MAX_HEX_WIDTH_DP = 120f
 
     /** Hex aspect from the brand badge (width : height = 72 : 82). */
     const val HEX_ASPECT = 82f / 72f
@@ -45,7 +49,7 @@ object MapHudPolicy {
     fun hexWidthDp(
         size: Size,
         shortSideDp: Float,
-    ): Float = (shortSideDp * size.fraction).coerceIn(MIN_HEX_WIDTH_DP, MAX_HEX_WIDTH_DP)
+    ): Float = (shortSideDp * size.fraction).coerceIn(size.minDp, MAX_HEX_WIDTH_DP)
 
     enum class Look {
         /** Ready to key (Honey outline). */
