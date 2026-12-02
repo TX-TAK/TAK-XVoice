@@ -1131,16 +1131,20 @@ class TxController(
                 if (state == State.TPT) startTransmitting()
             }
         }
-        if (isRxActive()) {
-            Log.i(TAG, "interrupt chirp (peer talking, useSco=$useSco)")
-            txDiag("tpt interrupt-chirp useSco=$useSco")
-            tptPlayer.playInterrupt(useSco, onTptComplete)
-        } else {
-            val tone = tonePreference()
-            Log.i(TAG, "TPT $tone (useSco=$useSco)")
-            txDiag("tpt $tone useSco=$useSco")
-            tptPlayer.play(tone, useSco, onTptComplete)
-        }
+        // The full talk-permit tone is the operator's "you have the floor"
+        // cue, so it always plays. isRxActive() reflects ANY peer audio on
+        // the shared playback path (all channels, plus a 600 ms idle tail),
+        // not the channel being keyed — so on a busy second channel the old
+        // behavior swapped the tone for the quiet -12 dBFS interrupt chirp
+        // on most presses (field log 2026-12-01: ch2 got 8 chirps vs 12
+        // tones, ch1 2 vs 16) and operators heard no permit tone at all.
+        // The peer state is still logged so the cue can be made
+        // channel-aware later without another field round-trip.
+        val peerActive = isRxActive()
+        val tone = tonePreference()
+        Log.i(TAG, "TPT $tone (useSco=$useSco peerActive=$peerActive)")
+        txDiag("tpt $tone useSco=$useSco peerActive=$peerActive")
+        tptPlayer.play(tone, useSco, onTptComplete)
     }
 
     private fun startTransmitting() {

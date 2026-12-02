@@ -115,6 +115,10 @@ class AudioControllerImpl(
 
     private val focusListener =
         AudioManager.OnAudioFocusChangeListener { focusChange ->
+            com.atakmap.android.xv.util.DiagnosticLogger.event(
+                tag = "XvFocus",
+                message = "audio-controller focus change=$focusChange state=$currentState",
+            )
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS,
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,

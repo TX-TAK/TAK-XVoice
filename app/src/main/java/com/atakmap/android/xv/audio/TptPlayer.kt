@@ -296,8 +296,7 @@ class TptPlayer(
             return
         }
         track = t
-        Log.i(
-            TAG,
+        info(
             "playing $label (${pcm.size} tone + ${preRoll.size} preRoll + ${postRoll.size} postRoll " +
                 "= ${buffered.size} total samples, marker@${preRoll.size + pcm.size + postRoll.size}, " +
                 "useSco=$useScoRoute)",
@@ -530,10 +529,38 @@ class TptPlayer(
             } else {
                 "n/a (pre-S)"
             }
-        Log.i(
-            TAG,
-            "audio ctx ($reason): mode=$mode VOICE_CALL=$voiceVol MUSIC=$mediaVol commDev=$commDev",
+        // Output endpoints present right now, by AudioDeviceInfo type only
+        // (no names/addresses — those can identify a vehicle or a device).
+        // Lets a field log show whether a car/bus/BT-A2DP endpoint was
+        // live when the tone played, which is the Android Auto question.
+        val outs =
+            try {
+                am
+                    .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .joinToString(",") { it.type.toString() }
+            } catch (_: Throwable) {
+                "?"
+            }
+        val speakerphone =
+            try {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn
+            } catch (_: Throwable) {
+                false
+            }
+        info(
+            "audio ctx ($reason): mode=$mode VOICE_CALL=$voiceVol MUSIC=$mediaVol " +
+                "commDev=$commDev speakerphone=$speakerphone outTypes=[$outs]",
         )
+    }
+
+    // Logcat + the persisted diagnostic log. The tone path was invisible in
+    // field captures (XvTpt lines only reached logcat), which made a
+    // "no talk-permit tone in the car" report undiagnosable after the fact.
+    private fun info(message: String) {
+        Log.i(TAG, message)
+        com.atakmap.android.xv.util.DiagnosticLogger
+            .event(tag = TAG, severity = 'I', message = message)
     }
 
     fun stop() {
@@ -755,7 +782,7 @@ class TptPlayer(
         label: String,
     ) {
         if (useScoRoute) {
-            Log.i(TAG, "$label: SCO route — deferring routing to Telecom (no setPreferredDevice)")
+            info("$label: SCO route — deferring routing to Telecom (no setPreferredDevice)")
             return
         }
         val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -780,11 +807,8 @@ class TptPlayer(
             }
         if (preferred != null) {
             val pinned = track.setPreferredDevice(preferred)
-            Log.i(
-                TAG,
-                "$label: setPreferredDevice(${preferred.productName}, type=${preferred.type}) " +
-                    "→ ok=$pinned (useScoRoute=$useScoRoute)",
-            )
+            // Type only in the persisted log — productName can name a vehicle.
+            info("$label: setPreferredDevice(type=${preferred.type}) → ok=$pinned (useScoRoute=$useScoRoute)")
         } else {
             Log.w(
                 TAG,

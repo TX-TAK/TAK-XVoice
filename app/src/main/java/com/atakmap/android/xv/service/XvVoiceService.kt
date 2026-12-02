@@ -1441,7 +1441,15 @@ class XvVoiceService : Service() {
     private var voiceFocusRequest: AudioFocusRequest? = null
 
     private val voiceFocusListener =
-        AudioManager.OnAudioFocusChangeListener { /* state already managed via Telecom */ }
+        AudioManager.OnAudioFocusChangeListener { focusChange ->
+            // State is managed via Telecom, so this stays observe-only. It
+            // records who took focus away mid-call (e.g. a car media app
+            // resuming under Android Auto) so field logs can show it.
+            com.atakmap.android.xv.util.DiagnosticLogger.event(
+                tag = "XvFocus",
+                message = "voice focus change=$focusChange",
+            )
+        }
 
     private fun acquireVoiceFocus() {
         if (voiceFocusRequest != null) return
@@ -1462,8 +1470,10 @@ class XvVoiceService : Service() {
         if (granted) {
             voiceFocusRequest = request
             Log.i(TAG, "voice focus acquired (GAIN_TRANSIENT, USAGE_VOICE_COMMUNICATION) — media will pause + auto-resume")
+            com.atakmap.android.xv.util.DiagnosticLogger.event(tag = "XvFocus", message = "voice focus acquired")
         } else {
             Log.w(TAG, "voice focus denied — media may not pause")
+            com.atakmap.android.xv.util.DiagnosticLogger.event(tag = "XvFocus", severity = 'W', message = "voice focus denied")
         }
     }
 
@@ -1473,6 +1483,7 @@ class XvVoiceService : Service() {
         try {
             voiceAudioManager.abandonAudioFocusRequest(req)
             Log.i(TAG, "voice focus released")
+            com.atakmap.android.xv.util.DiagnosticLogger.event(tag = "XvFocus", message = "voice focus released")
         } catch (t: Throwable) {
             Log.w(TAG, "abandonAudioFocusRequest threw", t)
         }
