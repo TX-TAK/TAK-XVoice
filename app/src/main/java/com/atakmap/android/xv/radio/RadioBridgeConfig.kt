@@ -22,6 +22,12 @@ data class RadioBridgeConfig(
     val iface: RadioInterfaceKind = RadioInterfaceKind.USB_CABLE,
     /** Longest single transmission over RF before the bridge cuts it off. */
     val txTimeoutSec: Int = DEFAULT_TX_TIMEOUT_SEC,
+    /** How loud received radio audio is, on top of the automatic leveling. */
+    val rxLevelPct: Int = DEFAULT_RX_LEVEL_PCT,
+    /** How hard channel speech drives the radio's audio input. */
+    val txLevelPct: Int = TxConditioner.DEFAULT_LEVEL_PCT,
+    /** Which of the operator's voice channels carries the radio channel: 1 (PTT 1) or 2 (PTT 2). */
+    val radioSlot: Int = 2,
 ) {
     /** Keyer limit in milliseconds, clamped to the supported range. */
     fun txTimeoutMs(): Long = clampTimeout(txTimeoutSec) * 1000L
@@ -53,6 +59,12 @@ data class RadioBridgeConfig(
         const val DEFAULT_TX_TIMEOUT_SEC = 60
         const val MIN_TX_TIMEOUT_SEC = 30
         const val MAX_TX_TIMEOUT_SEC = 180
+        const val DEFAULT_RX_LEVEL_PCT = 100
+
+        fun clampLevel(pct: Int): Int = pct.coerceIn(25, 300)
+
+        /** Choices offered to the operator for both directions. */
+        val LEVEL_CHOICES_PCT = listOf(25, 40, 50, 65, 80, 100, 130, 160, 200, 300)
 
         fun clampTimeout(sec: Int): Int = sec.coerceIn(MIN_TX_TIMEOUT_SEC, MAX_TX_TIMEOUT_SEC)
 

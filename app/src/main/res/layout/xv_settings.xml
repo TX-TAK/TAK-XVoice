@@ -1112,6 +1112,32 @@
                     style="@style/XV.Spinner"
                     android:contentDescription="Transmit time limit" />
                 <TextView
+                    style="@style/XV.CaptionBlock"
+                    android:text="Which voice channel carries the radio. The radio channel stays put there (it cannot be re-picked) and follows it if you swap channels 1 and 2. The other channel stays yours; whatever the radio displaced comes back when the bridge is off." />
+
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_slot"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Voice channel for the radio" />
+
+                <TextView
+                    style="@style/XV.CaptionBlock"
+                    android:text="Receive level: how loud radio audio is for people on the channel and on this phone. The bridge already levels weak and strong stations and filters rumble and hiss; raise this only if everything is quiet." />
+
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_rx_level"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Radio receive level" />
+
+                <TextView
+                    style="@style/XV.CaptionBlock"
+                    android:text="Transmit drive: how hard channel speech drives the radio's input. Too high sounds harsh or splatters on the air; too low is quiet to the far end." />
+
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_tx_level"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Radio transmit drive" />
+                <TextView
                     android:id="@+id/xv_label_radio_tx"
                     style="@style/XV.CaptionBlock"
                     android:text="" />

@@ -8,6 +8,7 @@ import com.atakmap.android.xv.radio.RadioClass
 import com.atakmap.android.xv.radio.RadioInterfaceKind
 import com.atakmap.android.xv.radio.RadioService
 import com.atakmap.android.xv.radio.ToneSpec
+import com.atakmap.android.xv.radio.TxConditioner
 import com.atakmap.android.xv.radio.TxMode
 import com.atakmap.android.xv.transport.multicast.ChannelMulticastConfig
 import com.atakmap.android.xv.transport.multicast.LegacyCryptoPolicyMigration
@@ -572,7 +573,24 @@ class XvSettings(
             radioChannel = p.getString(PREF_RB_RADIO_CHANNEL, "") ?: "",
             iface = RadioInterfaceKind.fromWire(p.getString(PREF_RB_IFACE, null)) ?: RadioInterfaceKind.USB_CABLE,
             txTimeoutSec = RadioBridgeConfig.clampTimeout(p.getInt(PREF_RB_TIMEOUT, 60)),
+            rxLevelPct = RadioBridgeConfig.clampLevel(p.getInt(PREF_RB_RX_LEVEL, RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT)),
+            txLevelPct = RadioBridgeConfig.clampLevel(p.getInt(PREF_RB_TX_LEVEL, TxConditioner.DEFAULT_LEVEL_PCT)),
+            radioSlot = if (p.getInt(PREF_RB_SLOT, 2) == 1) 1 else 2,
         )
+    }
+
+    /** What the radio channel displaced from a voice slot ("slot|name"); restored when the bridge goes off. */
+    fun persistedRadioDisplaced(): RadioChannelPin.Displaced? {
+        val raw = prefs()?.getString(PREF_RB_DISPLACED, null) ?: return null
+        val i = raw.indexOf('|')
+        val slot = raw.substring(0, i.coerceAtLeast(0)).toIntOrNull() ?: return null
+        return RadioChannelPin.Displaced(slot, raw.substring(i + 1))
+    }
+
+    fun persistRadioDisplaced(d: RadioChannelPin.Displaced?) {
+        val e = prefs()?.edit() ?: return
+        if (d == null) e.remove(PREF_RB_DISPLACED) else e.putString(PREF_RB_DISPLACED, "${d.slot}|${d.name}")
+        e.apply()
     }
 
     fun persistRadioBridge(cfg: RadioBridgeConfig) {
@@ -589,6 +607,9 @@ class XvSettings(
             ?.putString(PREF_RB_RADIO_CHANNEL, cfg.radioChannel.trim())
             ?.putString(PREF_RB_IFACE, cfg.iface.wire)
             ?.putInt(PREF_RB_TIMEOUT, cfg.txTimeoutSec)
+            ?.putInt(PREF_RB_RX_LEVEL, cfg.rxLevelPct)
+            ?.putInt(PREF_RB_TX_LEVEL, cfg.txLevelPct)
+            ?.putInt(PREF_RB_SLOT, if (cfg.radioSlot == 1) 1 else 2)
             ?.apply()
     }
 
@@ -622,6 +643,10 @@ class XvSettings(
         private const val PREF_RB_RADIO_CHANNEL = "radio_bridge_radio_channel"
         private const val PREF_RB_IFACE = "radio_bridge_iface"
         private const val PREF_RB_TIMEOUT = "radio_bridge_tx_timeout_sec"
+        private const val PREF_RB_RX_LEVEL = "radio_bridge_rx_level_pct"
+        private const val PREF_RB_TX_LEVEL = "radio_bridge_tx_level_pct"
+        private const val PREF_RB_SLOT = "radio_bridge_slot"
+        private const val PREF_RB_DISPLACED = "radio_bridge_displaced"
 
         // v2 supersedes the dev-only v1 flag, which preserved explicit PREFERRED.
         private const val PREF_MESH_POLICY_MIGRATED = "xv_mesh_policy_enforced_v2"

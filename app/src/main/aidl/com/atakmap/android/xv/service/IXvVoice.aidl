@@ -190,4 +190,7 @@ interface IXvVoice {
     void radioBridgeStart(String txModeWire, int txTimeoutMs);
     void radioBridgeStop();
     void radioBridgeTxOpus(in byte[] opus);
+
+    // Receive level and transmit drive in percent (v8, appended last).
+    void radioBridgeSetLevels(int rxPct, int txPct);
 }

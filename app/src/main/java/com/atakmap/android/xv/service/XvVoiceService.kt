@@ -2253,6 +2253,14 @@ class XvVoiceService : Service() {
                 radioHost?.stop()
             }
 
+            override fun radioBridgeSetLevels(
+                rxPct: Int,
+                txPct: Int,
+            ) {
+                assertAuthorizedCaller()
+                radioHost().setLevels(rxPct, txPct)
+            }
+
             override fun radioBridgeTxOpus(opus: ByteArray?) {
                 assertAuthorizedCaller()
                 if (opus != null) radioHost?.submitTxOpus(opus)
@@ -2363,6 +2371,7 @@ class XvVoiceService : Service() {
         // SamsungHardKeyReceiver (Samsung's native key mapping), so the
         // runtime broadcast reader and the foreground-KeyEvent relay
         // were removed. Mid-interface removal shifts transaction IDs.
+        // v7 → v8: additive — appended radioBridgeSetLevels.
         // v6 → v7: additive — appended radioBridgeStart / radioBridgeStop /
         // radioBridgeTxOpus and the listener's onRadioRxOpus / onRadioLink.
         // internal (not private): XvVoiceClient derives EXPECTED_API_VERSION
@@ -2371,7 +2380,7 @@ class XvVoiceService : Service() {
         // stale installed APK, which is exactly what the probe exists to
         // catch. (The client warned on EVERY load for months when its own
         // copy sat at 1.)
-        internal const val AIDL_API_VERSION = 7
+        internal const val AIDL_API_VERSION = 8
 
         // Channel ids for the incoming-ring + active-call CallStyle
         // notifications live in NotificationChannels.kt. The service's

@@ -32,6 +32,7 @@ import com.atakmap.android.xv.radio.RadioBridgeConfig
 import com.atakmap.android.xv.radio.RadioBridgeStatus
 import com.atakmap.android.xv.radio.RadioService
 import com.atakmap.android.xv.radio.ToneSpec
+import com.atakmap.android.xv.radio.TxConditioner
 import com.atakmap.android.xv.radio.TxMode
 import com.atakmap.android.xv.transport.MumbleTransport
 import com.atakmap.android.xv.transport.SlotSharing
@@ -3272,6 +3273,24 @@ class XvDropDownReceiver(
                 { "$it s" + if (it == RadioBridgeConfig.DEFAULT_TX_TIMEOUT_SEC) " (default)" else "" },
                 c.txTimeoutSec,
             ) { pick -> update { it.copy(txTimeoutSec = pick) } }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_slot),
+                listOf(1, 2),
+                { "Channel $it (PTT $it)" },
+                c.radioSlot,
+            ) { pick -> update { it.copy(radioSlot = pick) } }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_rx_level),
+                RadioBridgeConfig.LEVEL_CHOICES_PCT,
+                { "$it%" + if (it == RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT) " (default)" else "" },
+                c.rxLevelPct,
+            ) { pick -> update { it.copy(rxLevelPct = pick) } }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_tx_level),
+                RadioBridgeConfig.LEVEL_CHOICES_PCT,
+                { "$it%" + if (it == TxConditioner.DEFAULT_LEVEL_PCT) " (default)" else "" },
+                c.txLevelPct,
+            ) { pick -> update { it.copy(txLevelPct = pick) } }
             v.findViewById<TextView>(R.id.xv_label_radio_license).text =
                 "License: " + c.service.license.label + " · " + c.service.stationIdLabel + " " +
                 if (c.service.needsStationId) "required" else "optional"

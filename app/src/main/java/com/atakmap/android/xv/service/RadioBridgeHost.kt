@@ -6,7 +6,9 @@ import android.util.Log
 import com.atakmap.android.xv.audio.ConcentusOpusDecoder
 import com.atakmap.android.xv.audio.ConcentusOpusEncoder
 import com.atakmap.android.xv.radio.BridgeLink
+import com.atakmap.android.xv.radio.RadioBridgeConfig
 import com.atakmap.android.xv.radio.RadioBridgeEngine
+import com.atakmap.android.xv.radio.TxConditioner
 import com.atakmap.android.xv.radio.TxMode
 import com.atakmap.android.xv.radio.usb.UsbAudioCable
 
@@ -27,6 +29,20 @@ class RadioBridgeHost(
     private var pump: Thread? = null
 
     @Volatile private var running = false
+
+    @Volatile private var rxPct = RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT
+
+    @Volatile private var txPct = TxConditioner.DEFAULT_LEVEL_PCT
+
+    /** Receive level and transmit drive; kept so a later start uses them too. */
+    fun setLevels(
+        rx: Int,
+        tx: Int,
+    ) {
+        rxPct = RadioBridgeConfig.clampLevel(rx)
+        txPct = RadioBridgeConfig.clampLevel(tx)
+        engine?.setLevels(rxPct, txPct)
+    }
 
     @Synchronized
     fun start(
@@ -59,6 +75,7 @@ class RadioBridgeHost(
                 txTimeoutMs = txTimeoutMs,
                 clock = { SystemClock.elapsedRealtime() },
             )
+        e.setLevels(rxPct, txPct)
         cable = c
         engine = e
         running = true

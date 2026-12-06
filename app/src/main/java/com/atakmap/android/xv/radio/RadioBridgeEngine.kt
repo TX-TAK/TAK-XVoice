@@ -35,6 +35,16 @@ class RadioBridgeEngine(
     private val keyer = Keyer(timeoutMs = txTimeoutMs)
     private val tone = KeepAliveTone()
     private val squelch = Squelch()
+    private val rxDsp = RxConditioner()
+    private val txDsp = TxConditioner()
+
+    fun setLevels(
+        rxPct: Int,
+        txPct: Int,
+    ) {
+        rxDsp.levelPct = rxPct
+        txDsp.levelPct = txPct
+    }
 
     private val acc = ShortArray(frame)
     private var accN = 0
@@ -91,10 +101,14 @@ class RadioBridgeEngine(
         if (open) {
             if (!rxOpen) {
                 rxOpen = true
+                rxDsp.reset()
                 publish(null)
             }
-            sink.monitor(f, frame)
-            sink.rxOpus(encoder.encode(f.copyOf()))
+            // Squelch judged the raw level above; people hear the conditioned audio.
+            val clean = f.copyOf()
+            rxDsp.process(clean, frame)
+            sink.monitor(clean, frame)
+            sink.rxOpus(encoder.encode(clean.copyOf()))
         } else if (rxOpen) {
             endRx()
         }
@@ -154,7 +168,10 @@ class RadioBridgeEngine(
             val f = ShortArray(frame)
             if (out.speechOpen) {
                 val speech = synchronized(txQueue) { txQueue.removeFirstOrNull() }
-                if (speech != null) for (i in 0 until frame) f[i] = (speech[i] * SPEECH_GAIN).toInt().toShort()
+                if (speech != null) {
+                    txDsp.process(speech, frame)
+                    System.arraycopy(speech, 0, f, 0, frame)
+                }
             }
             if (out.toneOn) tone.mixInto(f, frame)
             radio.writeTxAudio(f, frame)
@@ -179,6 +196,5 @@ class RadioBridgeEngine(
         private const val MAX_QUEUED_FRAMES = 300 // 3 s
         private const val TARGET_BUFFER_SAMPLES = 2400 // 50 ms ahead of the device
         private const val MAX_FRAMES_PER_TICK = 8
-        private const val SPEECH_GAIN = 0.65f
     }
 }

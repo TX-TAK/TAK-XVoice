@@ -535,14 +535,11 @@ class XvMapComponent : AbstractMapComponent() {
                     }
                     lastSecondaryChannelLoaded = true
                 }
-                SecondarySlotLock.effective(lastSecondaryChannelMem, radioSlotLock())
+                lastSecondaryChannelMem
             }
         set(value) {
             val v = value?.trim()?.takeIf { it.isNotEmpty() }
             synchronized(lastSecondaryChannelLock) {
-                // Radio bridge on: slot 2 belongs to the radio channel and the
-                // operator's own channel 2 stays stored untouched until it is off.
-                if (!SecondarySlotLock.mayChange(radioSlotLock())) return
                 lastSecondaryChannelMem = v
                 if (heldMapView != null) {
                     lastSecondaryChannelLoaded = true
@@ -2967,19 +2964,12 @@ class XvMapComponent : AbstractMapComponent() {
                     toast("'$trimmed' is already channel 2 — use Swap to exchange channels")
                     return
                 }
-                Log.i(TAG, "Controller.setPrimaryChannel('$trimmed')")
-                if (mumbleTransport() != null) {
-                    joinMumbleChannelInternal(trimmed, -1)
-                } else {
-                    // Offline / mesh-only: the Mumble join path is a no-op
-                    // without a live server, so the picked channel never
-                    // takes effect and "disappears" on the next picker
-                    // repaint (it was never persisted). Switch the mesh leg
-                    // directly and persist, so the selection sticks and a
-                    // later Mumble reconnect lands on the same channel.
-                    Log.i(TAG, "setPrimaryChannel('$trimmed'): offline — routing to mesh leg")
-                    selectMeshChannelInternal(trimmed)
+                if (!RadioChannelPin.mayChange(radioPin(), currentChannel1())) {
+                    toast(RadioChannelPin.LOCKED_MESSAGE)
+                    return
                 }
+                Log.i(TAG, "Controller.setPrimaryChannel('$trimmed')")
+                applyPrimaryChannel(trimmed)
             }
 
             override fun setSecondaryChannel(name: String) {
@@ -3796,9 +3786,9 @@ class XvMapComponent : AbstractMapComponent() {
     // Persist a new bridge config and apply everything it drives: the slot-2
     // lock, the CoT status and the service-side bridge.
     private fun applyRadioBridgeConfig(cfg: RadioBridgeConfig) {
-        val before = radioSlotLock()
+        val before = settings.persistedRadioBridge()
         settings.persistRadioBridge(cfg)
-        applyRadioSlotLock(before)
+        reconcileRadioPin(before, cfg)
         radioCotPublisher?.setStatus(currentRadioCotStatus())
         applyRadioBridgeService()
         applyRadioBridgeMumble()
@@ -3815,6 +3805,7 @@ class XvMapComponent : AbstractMapComponent() {
         // Only what the service acts on decides a (re)start: typing a label,
         // net name or call sign must not bounce the cable on every keystroke.
         val key = if (run) "run/$mode/$ms" else "stop"
+        client.setPersistent("radioBridgeLevels") { it.radioBridgeSetLevels(cfg.rxLevelPct, cfg.txLevelPct) }
         if (key == lastRadioServiceKey) return
         lastRadioServiceKey = key
         if (run) {
@@ -6681,7 +6672,6 @@ class XvMapComponent : AbstractMapComponent() {
     // Asks the transport the same question swapChannels will (no drift
     // between the greyed button and the tap's toast).
     private fun swapUnavailableReasonInternal(): String? {
-        SecondarySlotLock.swapRefusal(radioSlotLock())?.let { return it }
         val t =
             mumbleTransport()
                 ?: return com.atakmap.android.xv.transport.ChannelSwap.refusalMessage(
@@ -6696,10 +6686,6 @@ class XvMapComponent : AbstractMapComponent() {
     // the speaker-mic buttons: PTT1 stays bound to slot 0 and PTT2 to
     // slot 1; the channels move between the slots instead.
     private fun swapChannelsInternal() {
-        SecondarySlotLock.swapRefusal(radioSlotLock())?.let {
-            toastOnMain(it)
-            return
-        }
         val t = mumbleTransport()
         if (t == null) {
             toast("Not connected — can't swap channels")
@@ -6799,34 +6785,78 @@ class XvMapComponent : AbstractMapComponent() {
         meshTickHandler.post { toast(message) }
     }
 
-    // The radio channel slot 2 is locked to, or null. Only meaningful once
+    // The radio channel pinned to a voice slot, or null. Only meaningful once
     // prefs are reachable (heldMapView attached).
-    private fun radioSlotLock(): String? =
-        if (heldMapView == null) null else SecondarySlotLock.lockedChannel(settings.persistedRadioBridge())
+    private fun radioPin(): String? =
+        if (heldMapView == null) null else RadioChannelPin.pinned(settings.persistedRadioBridge())
 
-    // Re-point the live slot-2 session after the lock changed (bridge switched
-    // on/off or its channel edited), bypassing the operator-facing guard.
-    private fun applyRadioSlotLock(before: String?) {
-        val after = radioSlotLock()
-        if (!SecondarySlotLock.needsRetarget(before, after)) return
-        val target = lastSecondaryChannel.orEmpty()
-        val t = mumbleTransport() ?: return
-        if (t.retargetSecondary(target)) {
-            joinedChannelsBySlot.remove(1)
-            if (target.isEmpty()) selfSuppressedBySlot.remove(1)
-            pushSlot1CanSpeak()
+    // The bridge config changed: release the old pin, put the radio channel on
+    // the chosen voice slot and re-point the live sessions. A swap of channels
+    // 1 and 2 by the operator needs nothing here: the pin follows the channel.
+    private fun reconcileRadioPin(
+        before: RadioBridgeConfig,
+        after: RadioBridgeConfig,
+    ) {
+        val oldPin = RadioChannelPin.pinned(before)
+        val newPin = RadioChannelPin.pinned(after)
+        val start = RadioChannelPin.Slots(currentChannel1(), lastSecondaryChannel)
+        var slots = start
+        var displaced = settings.persistedRadioDisplaced()
+        var viaSwap = false
+        if (oldPin != null && !oldPin.equals(newPin, ignoreCase = true)) {
+            slots = RadioChannelPin.release(oldPin, slots, displaced)
+            displaced = null
+        }
+        if (newPin != null) {
+            val p =
+                RadioChannelPin.place(
+                    newPin,
+                    after.radioSlot,
+                    slots,
+                    displaced,
+                    com.atakmap.android.xv.transport.MumbleTransport.LOBBY_DISPLAY_NAME,
+                )
+            slots = p.slots
+            displaced = p.displaced
+            viaSwap = p.viaSwap
+        }
+        settings.persistRadioDisplaced(displaced)
+        if (slots == start) return
+        if (viaSwap && mumbleTransport() != null) {
+            swapChannelsInternal()
         } else {
-            toastOnMain("Couldn't move channel 2 to '$target'")
+            if (!slots.ch1.equals(start.ch1, ignoreCase = true)) applyPrimaryChannel(slots.ch1)
+            if (!slots.ch2.orEmpty().equals(start.ch2.orEmpty(), ignoreCase = true)) applySecondaryChannel(slots.ch2.orEmpty())
         }
         dropDown?.refreshNow()
     }
 
     private fun setSecondaryChannelInternal(channelName: String) {
-        val trimmed = channelName.trim()
-        if (!SecondarySlotLock.mayChange(radioSlotLock())) {
-            toastOnMain(SecondarySlotLock.LOCKED_MESSAGE)
+        if (!RadioChannelPin.mayChange(radioPin(), lastSecondaryChannel)) {
+            toastOnMain(RadioChannelPin.LOCKED_MESSAGE)
             return
         }
+        applySecondaryChannel(channelName)
+    }
+
+    // Channel 1 to [trimmed] on the live server, or on the mesh leg offline.
+    private fun applyPrimaryChannel(trimmed: String) {
+        if (mumbleTransport() != null) {
+            joinMumbleChannelInternal(trimmed, -1)
+        } else {
+            // Offline / mesh-only: the Mumble join path is a no-op without a
+            // live server, so switch the mesh leg and persist directly so the
+            // pick sticks and a later reconnect lands on the same channel.
+            Log.i(TAG, "setPrimaryChannel('$trimmed'): offline — routing to mesh leg")
+            selectMeshChannelInternal(trimmed)
+        }
+    }
+
+    private fun currentChannel1(): String =
+        mumbleTransport()?.joinedChannelName() ?: settings.persistedPrimaryChannel()
+
+    private fun applySecondaryChannel(channelName: String) {
+        val trimmed = channelName.trim()
         val t = mumbleTransport()
         if (t == null) {
             Log.w(TAG, "MUMBLE_SET_SECONDARY: no active Mumble transport — recording for next connect")
