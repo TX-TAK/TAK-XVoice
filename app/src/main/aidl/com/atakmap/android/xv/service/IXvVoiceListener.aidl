@@ -117,4 +117,10 @@ interface IXvVoiceListener {
     // speaker-mic — the phone's own mic (SCO down) or another Bluetooth
     // device. [reason] is operator-facing text; the service throttles it.
     oneway void onTxRouteWarning(String reason);
+
+    // Radio bridge: one Opus frame of radio audio for the channel (an empty
+    // array ends the transmission), and link state changes. [link] is a
+    // BridgeLink name; [reason] is operator-facing text or null.
+    oneway void onRadioRxOpus(in byte[] opus);
+    oneway void onRadioLink(String link, String reason);
 }

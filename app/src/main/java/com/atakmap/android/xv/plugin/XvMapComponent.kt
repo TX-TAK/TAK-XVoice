@@ -825,6 +825,11 @@ class XvMapComponent : AbstractMapComponent() {
     private var presenceListener: XvCotListener? = null
     private var radioCotPublisher: com.atakmap.android.xv.presence.XvRadioCotPublisher? = null
 
+    // Radio audio for the channel (Opus; empty = transmission ended). Set by
+    // the bridge session once it exists; until then radio RX is only monitored.
+    @Volatile
+    private var onRadioBridgeRxOpus: ((ByteArray) -> Unit)? = null
+
     // Live state of the radio bridge link. Starts at NO_RADIO; the bridge
     // controller (USB audio cable) updates it as it comes up.
     @Volatile
@@ -1172,6 +1177,22 @@ class XvMapComponent : AbstractMapComponent() {
                     reportPttInputIssue(com.atakmap.android.xv.ui.PttInputHealth.Kind.NOT_RECOGNISED, msg)
                 }
 
+                override fun onRadioRxOpus(opus: ByteArray?) {
+                    if (opus != null) onRadioBridgeRxOpus?.invoke(opus)
+                }
+
+                override fun onRadioLink(
+                    link: String?,
+                    reason: String?,
+                ) {
+                    radioLink =
+                        com.atakmap.android.xv.radio.BridgeLink.entries
+                            .firstOrNull { it.name == link } ?: com.atakmap.android.xv.radio.BridgeLink.NO_RADIO
+                    Log.i(TAG, "radio bridge link: $link ${reason.orEmpty()}")
+                    radioCotPublisher?.setStatus(currentRadioCotStatus())
+                    dropDown?.refreshNow()
+                }
+
                 override fun onTxRouteWarning(reason: String?) {
                     // The burst that just started is not on the selected
                     // speaker-mic. Toast for now; the UI can bind a
@@ -1246,6 +1267,7 @@ class XvMapComponent : AbstractMapComponent() {
         // would leave the new instance at hard-coded defaults until
         // the operator next touched a setting.
         client.setPersistent("latchedMode") { it.setLatchedMode(settings.persistedLatchedMode()) }
+        applyRadioBridgeService()
         client.setPersistent("pttTimeoutSec") { it.setPttTimeoutSec(settings.persistedPttTimeout()) }
         client.setPersistent("latchedTimeoutSec") { it.setLatchedTimeoutSec(settings.persistedLatchedTimeout()) }
         client.setPersistent("statusTonesEnabled") { it.setStatusTonesEnabled(settings.persistedStatusTonesEnabled()) }
@@ -3201,6 +3223,7 @@ class XvMapComponent : AbstractMapComponent() {
                 settings.persistRadioBridge(cfg)
                 applyRadioSlotLock(before)
                 radioCotPublisher?.setStatus(currentRadioCotStatus())
+                applyRadioBridgeService()
             }
 
             override fun setMeshVoiceEnabled(enabled: Boolean) {
@@ -3745,6 +3768,21 @@ class XvMapComponent : AbstractMapComponent() {
 
     // What this phone tells the team about its radio bridge; null = nothing
     // to publish (off, or not configured well enough to be a real bridge).
+    // Start or stop the service-side bridge (cable + audio engine) to match
+    // the saved config. Persistent so a service restart replays it.
+    private fun applyRadioBridgeService() {
+        val cfg = settings.persistedRadioBridge()
+        val client = voiceClient ?: return
+        if (cfg.enabled && cfg.blocker() == null) {
+            val mode = cfg.meta().effectiveTx.wire
+            val ms = cfg.txTimeoutMs().toInt()
+            client.setPersistent("radioBridge") { it.radioBridgeStart(mode, ms) }
+        } else {
+            client.setPersistent("radioBridge") { it.radioBridgeStop() }
+            radioLink = com.atakmap.android.xv.radio.BridgeLink.NO_RADIO
+        }
+    }
+
     private fun currentRadioCotStatus(): com.atakmap.android.xv.radio.RadioCotStatus? {
         val cfg = settings.persistedRadioBridge()
         if (!cfg.enabled || cfg.blocker() != null) return null
