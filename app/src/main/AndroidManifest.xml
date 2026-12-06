@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- Radio bridge: USB audio cable. Optional; phones without USB host simply cannot use the bridge. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- LAN multicast voice (issue: Wi-Fi multicast drops by default
          unless we hold a MulticastLock; see MulticastTransport). -->
