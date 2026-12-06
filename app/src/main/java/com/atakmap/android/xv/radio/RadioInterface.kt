@@ -65,4 +65,7 @@ interface RadioInterface {
 
     /** Assert or release PTT. Interfaces without [RadioCapability.PTT_CONTROL] ignore this. */
     fun setKeyed(keyed: Boolean) {}
+
+    /** Samples queued toward the transmitter, or -1 when the interface cannot say. Lets the keyer stay just ahead of the device. */
+    fun txBufferedSamples(): Int = -1
 }

@@ -187,6 +187,11 @@ class UsbAudioCable(
         }
     }
 
+    override fun txBufferedSamples(): Int {
+        val h = handle
+        return if (h == 0L) -1 else UsbIso.nativeTxBuffered(h)
+    }
+
     override fun close() {
         listener = null
         teardown()
