@@ -2,6 +2,13 @@ package com.atakmap.android.xv.plugin
 
 import android.content.SharedPreferences
 import com.atakmap.android.xv.audio.TptTone
+import com.atakmap.android.xv.radio.BridgeMeta
+import com.atakmap.android.xv.radio.RadioBridgeConfig
+import com.atakmap.android.xv.radio.RadioClass
+import com.atakmap.android.xv.radio.RadioInterfaceKind
+import com.atakmap.android.xv.radio.RadioService
+import com.atakmap.android.xv.radio.ToneSpec
+import com.atakmap.android.xv.radio.TxMode
 import com.atakmap.android.xv.transport.multicast.ChannelMulticastConfig
 import com.atakmap.android.xv.transport.multicast.LegacyCryptoPolicyMigration
 import com.atakmap.android.xv.transport.multicast.MulticastGroupDerivation
@@ -544,6 +551,43 @@ class XvSettings(
         }?.apply()
     }
 
+    // Radio bridge (RF interface) configuration. Stored as individual keys, enums by wire
+    // name so the on-disk values stay stable. The station ID is operator configuration
+    // (call sign / unit ID) and lives only here.
+    fun persistedRadioBridge(): RadioBridgeConfig {
+        val p = prefs() ?: return RadioBridgeConfig()
+        val service = RadioService.fromCode(p.getString(PREF_RB_SERVICE, null)) ?: RadioService.P97
+        val cls = RadioClass.fromWire(p.getString(PREF_RB_CLASS, null))?.takeIf { it in service.classes }
+            ?: service.defaultClass
+        return RadioBridgeConfig(
+            enabled = p.getBoolean(PREF_RB_ENABLED, false),
+            bridgeId = p.getString(PREF_RB_ID, null)?.takeIf { BridgeMeta.isValidId(it) } ?: "B1",
+            service = service,
+            radioClass = cls,
+            stationId = p.getString(PREF_RB_STATION, "") ?: "",
+            channelLabel = p.getString(PREF_RB_CHANNEL_LABEL, "") ?: "",
+            tone = ToneSpec.parse(p.getString(PREF_RB_TONE, null)) ?: ToneSpec.None,
+            txMode = TxMode.fromWire(p.getString(PREF_RB_TX, null)) ?: service.defaultTx,
+            radioChannel = p.getString(PREF_RB_RADIO_CHANNEL, "") ?: "",
+            iface = RadioInterfaceKind.fromWire(p.getString(PREF_RB_IFACE, null)) ?: RadioInterfaceKind.USB_CABLE,
+        )
+    }
+
+    fun persistRadioBridge(cfg: RadioBridgeConfig) {
+        prefs()?.edit()
+            ?.putBoolean(PREF_RB_ENABLED, cfg.enabled)
+            ?.putString(PREF_RB_ID, cfg.bridgeId)
+            ?.putString(PREF_RB_SERVICE, cfg.service.code)
+            ?.putString(PREF_RB_CLASS, cfg.radioClass.wire)
+            ?.putString(PREF_RB_STATION, cfg.stationId.trim())
+            ?.putString(PREF_RB_CHANNEL_LABEL, cfg.channelLabel.trim())
+            ?.putString(PREF_RB_TONE, cfg.tone.wire)
+            ?.putString(PREF_RB_TX, cfg.txMode.wire)
+            ?.putString(PREF_RB_RADIO_CHANNEL, cfg.radioChannel.trim())
+            ?.putString(PREF_RB_IFACE, cfg.iface.wire)
+            ?.apply()
+    }
+
     fun sealedMeshKeyVault(): ByteArray? {
         val enc = prefs()?.getString(PREF_MESH_KEY_VAULT, null)?.takeIf { it.isNotBlank() } ?: return null
         return try {
@@ -560,6 +604,18 @@ class XvSettings(
 
         // Persistent keys.
         private const val PREF_AINA_MAC = "aina_mac"
+
+        // Radio bridge. Do NOT change the string values: they are the on-disk keys.
+        private const val PREF_RB_ENABLED = "radio_bridge_enabled"
+        private const val PREF_RB_ID = "radio_bridge_id"
+        private const val PREF_RB_SERVICE = "radio_bridge_service"
+        private const val PREF_RB_CLASS = "radio_bridge_class"
+        private const val PREF_RB_STATION = "radio_bridge_station_id"
+        private const val PREF_RB_CHANNEL_LABEL = "radio_bridge_channel_label"
+        private const val PREF_RB_TONE = "radio_bridge_tone"
+        private const val PREF_RB_TX = "radio_bridge_tx_mode"
+        private const val PREF_RB_RADIO_CHANNEL = "radio_bridge_radio_channel"
+        private const val PREF_RB_IFACE = "radio_bridge_iface"
 
         // v2 supersedes the dev-only v1 flag, which preserved explicit PREFERRED.
         private const val PREF_MESH_POLICY_MIGRATED = "xv_mesh_policy_enforced_v2"
