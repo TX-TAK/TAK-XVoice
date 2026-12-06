@@ -50,6 +50,9 @@ object MumbleInstallId {
     /** Suffix for the secondary Mumble slot (VS2). */
     fun secondarySuffix(): String = suffixFor(deviceUidOrFallback(), "VS2")
 
+    /** Suffix for the radio bridge's own session (B1); not a voice slot. */
+    fun bridgeSuffix(bridgeId: String = "B1"): String = suffixFor(deviceUidOrFallback(), bridgeId)
+
     /**
      * Pure-function suffix builder — testable without standing up ATAK.
      * Production callsites resolve [deviceUidOrFallback] then pipe through

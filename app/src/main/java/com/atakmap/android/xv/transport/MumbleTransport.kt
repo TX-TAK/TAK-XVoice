@@ -1549,7 +1549,19 @@ class MumbleTransport(
     ): Boolean {
         val other = if (slot.isPrimary()) secondary else primary
         val id = other?.session?.ourSessionId() ?: 0
-        return id != 0 && speakerSession == id.toLong()
+        val bridge = bridgeSessionId
+        return (id != 0 && speakerSession == id.toLong()) || (bridge != 0 && speakerSession == bridge.toLong())
+    }
+
+    @Volatile
+    private var bridgeSessionId = 0
+
+    /**
+     * The radio bridge's own session on this phone. Its voice is already
+     * heard locally from the cable, so the voice slots must not play it again.
+     */
+    fun setBridgeSessionId(id: Int) {
+        bridgeSessionId = id
     }
 
     /**

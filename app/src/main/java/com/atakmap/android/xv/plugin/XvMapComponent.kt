@@ -836,6 +836,14 @@ class XvMapComponent : AbstractMapComponent() {
     private var radioLink: com.atakmap.android.xv.radio.BridgeLink = com.atakmap.android.xv.radio.BridgeLink.NO_RADIO
     private var bridgeCotPublisher: com.atakmap.android.xv.presence.XvBridgeCotPublisher? = null
 
+    // The bridge's own Mumble session (B1); null unless the bridge is running
+    // against a connected server.
+    @Volatile
+    private var radioBridgeMumble: com.atakmap.android.xv.transport.RadioBridgeMumble? = null
+
+    @Volatile
+    private var radioServerOk = false
+
     override fun onCreate(
         context: Context,
         intent: Intent,
@@ -2624,6 +2632,7 @@ class XvMapComponent : AbstractMapComponent() {
                 deliberateDisconnectInProgress = false
             }
             activeTransport = null
+            applyRadioBridgeMumble()
             activeMumbleHost = null
             joinedChannelsBySlot.clear()
             // Tell mesh voice the server leg is gone. Legs deliberately
@@ -3238,7 +3247,7 @@ class XvMapComponent : AbstractMapComponent() {
 
             override fun radioBridgeConfig(): RadioBridgeConfig = settings.persistedRadioBridge()
 
-            override fun radioBridgeLink(): com.atakmap.android.xv.radio.BridgeLink = radioLink
+            override fun radioBridgeLink(): com.atakmap.android.xv.radio.BridgeLink = effectiveRadioLink()
 
             override fun setRadioBridgeConfig(cfg: RadioBridgeConfig) = applyRadioBridgeConfig(cfg)
 
@@ -3792,6 +3801,7 @@ class XvMapComponent : AbstractMapComponent() {
         applyRadioSlotLock(before)
         radioCotPublisher?.setStatus(currentRadioCotStatus())
         applyRadioBridgeService()
+        applyRadioBridgeMumble()
     }
 
     // Start or stop the service-side bridge (cable + audio engine) to match
@@ -3821,7 +3831,60 @@ class XvMapComponent : AbstractMapComponent() {
     private fun currentRadioCotStatus(): com.atakmap.android.xv.radio.RadioCotStatus? {
         val cfg = settings.persistedRadioBridge()
         if (!cfg.enabled || cfg.blocker() != null) return null
-        return com.atakmap.android.xv.radio.RadioCotStatus(cfg.meta(), radioLink)
+        return com.atakmap.android.xv.radio.RadioCotStatus(cfg.meta(), effectiveRadioLink())
+    }
+
+    // The cable may be fine while the server leg is not.
+    private fun effectiveRadioLink(): com.atakmap.android.xv.radio.BridgeLink {
+        val link = radioLink
+        val up = link.ordinal >= com.atakmap.android.xv.radio.BridgeLink.READY.ordinal
+        return if (up && !radioServerOk) com.atakmap.android.xv.radio.BridgeLink.NO_SERVER else link
+    }
+
+    // Run the bridge's Mumble session when the bridge is configured and the
+    // main server connection is a Mumble one; stop it otherwise. Safe to call
+    // on any change: a running session only republishes its comment.
+    private fun applyRadioBridgeMumble() {
+        val cfg = settings.persistedRadioBridge()
+        val mumble = activeTransport?.config as? TransportConfig.Mumble
+        val run = cfg.enabled && cfg.blocker() == null && mumble != null
+        val current = radioBridgeMumble
+        if (!run) {
+            if (current != null) {
+                radioBridgeMumble = null
+                radioServerOk = false
+                (mumbleTransport())?.setBridgeSessionId(0)
+                current.stop()
+            }
+            return
+        }
+        if (current != null) {
+            current.refresh()
+            return
+        }
+        val bridgeSuffix = com.atakmap.android.xv.transport.mumble.MumbleInstallId.bridgeSuffix(cfg.bridgeId)
+        val bridge =
+            com.atakmap.android.xv.transport.RadioBridgeMumble(
+                host = mumble!!.host,
+                port = mumble.port,
+                takServerHost = mumble.host,
+                suffix = bridgeSuffix,
+                vxCompat = mumble.vxCompat,
+                deviceUid = mumble.deviceUid,
+                radioChannel = { settings.persistedRadioBridge().radioChannel },
+                meta = { settings.persistedRadioBridge().meta() },
+                onChannelAudio = { opus -> voiceClient?.ifBound { it.radioBridgeTxOpus(opus) } },
+                onState = { v ->
+                    radioServerOk = v == com.atakmap.android.xv.radio.BridgeContainment.Verdict.OK
+                    Log.i(TAG, "radio bridge server state: $v")
+                    radioCotPublisher?.setStatus(currentRadioCotStatus())
+                    dropDown?.refreshNow()
+                },
+                onSessionId = { id -> mumbleTransport()?.setBridgeSessionId(id) },
+            )
+        radioBridgeMumble = bridge
+        onRadioBridgeRxOpus = { opus -> bridge.sendRadioAudio(opus) }
+        bridge.start()
     }
 
     private fun startBridgeCotPublisher(deviceUid: String) {
@@ -7258,6 +7321,7 @@ class XvMapComponent : AbstractMapComponent() {
         object : TransportListener {
             override fun onConnected() {
                 Log.i(TAG, "transport connected")
+                applyRadioBridgeMumble()
             }
 
             override fun onDisconnected(reason: String?) {
