@@ -412,6 +412,7 @@ class XvMapHud(
                 MapHudPolicy.Look.DENIED -> Triple(black, red, red)
                 MapHudPolicy.Look.RECEIVING -> Triple(honey, honey, black)
                 MapHudPolicy.Look.UNAVAILABLE -> Triple(black, dim, dim)
+                MapHudPolicy.Look.LINKED -> Triple(black, dim, dim)
                 MapHudPolicy.Look.IDLE -> Triple(black, honey, text)
             }
         val p = Paint(Paint.ANTI_ALIAS_FLAG)

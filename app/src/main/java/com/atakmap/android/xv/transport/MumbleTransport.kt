@@ -1561,6 +1561,10 @@ class MumbleTransport(
         return channelLinks.shareAudio(primary.joinedChannelId, sec.joinedChannelId)
     }
 
+    /** How channel 2 shares channel 1's audio right now (live sessions only). */
+    fun slotSharing(): SlotSharing =
+        SlotSharing.of(primary.joinedChannelId, secondary?.joinedChannelId ?: -1, channelLinks)
+
     // Logs (and records in the field log) each transition into / out of
     // shared audio, so a server-side link or move is visible after the fact.
     private fun noteSlotsShareAudio(why: String) {

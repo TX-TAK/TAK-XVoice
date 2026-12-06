@@ -27,6 +27,7 @@ import com.atakmap.android.xv.aina.AinaDeviceInfo
 import com.atakmap.android.xv.audio.OutputRoute
 import com.atakmap.android.xv.audio.TptTone
 import com.atakmap.android.xv.transport.MumbleTransport
+import com.atakmap.android.xv.transport.SlotSharing
 import com.atakmap.android.xv.transport.multicast.MulticastGroupDerivation
 import com.atakmap.android.xv.transport.mumble.MumbleSession.ChannelInfo.Participation
 
@@ -95,6 +96,12 @@ class XvDropDownReceiver(
 
         // Configured secondary (VS2) channel name. Null = none configured.
         fun secondaryChannelName(): String?
+
+        // Channel 2 sharing channel 1's audio (server link or same
+        // channel): channel 2 is drawn dimmed and marked, and PTT2 talks on
+        // channel 1.
+        fun channel2Sharing(): com.atakmap.android.xv.transport.SlotSharing =
+            com.atakmap.android.xv.transport.SlotSharing.NONE
 
         // True only when the server-side VoiceTarget for VS2 has been
         // registered AND its target channel ≠ the primary's channel.
@@ -779,7 +786,17 @@ class XvDropDownReceiver(
             slot2 =
             ch2?.let {
                 val onMesh = !controller.secondaryRegistered() && controller.secondaryOnMesh()
-                hudSlot(1, it, controller.secondaryRegistered() || onMesh, onMesh = onMesh)
+                // Sharing channel 1: PTT2 keys channel 1, so the hex stays
+                // pressable whenever channel 1 is live, drawn dim as LINKED.
+                val shared = controller.channel2Sharing() != SlotSharing.NONE
+                val ch1Live = SlotRowPolicy.channel1Live(controller.currentChannelName(), linked, false)
+                hudSlot(
+                    1,
+                    it,
+                    controller.secondaryRegistered() || onMesh || (shared && ch1Live),
+                    onMesh = onMesh,
+                    sharesChannel1 = shared,
+                )
             },
             notice = ptt1Hint(0) ?: hudNotice(linked),
         )
@@ -790,14 +807,16 @@ class XvDropDownReceiver(
         channel: String?,
         live: Boolean,
         onMesh: Boolean = false,
+        sharesChannel1: Boolean = false,
     ) = MapHudPolicy.SlotState(
         slot = slot,
         channel = channel?.let { MumbleTransport.lobbyLabel(it) },
         live = live,
         listenOnly = live && !controller.canSpeakOnSlot(slot),
         transmitting = live && controller.isTransmittingOnSlot(slot),
-        talkers = if (live) controller.activeSpeakers(slot) else emptyList(),
+        talkers = if (live && !sharesChannel1) controller.activeSpeakers(slot) else emptyList(),
         onMesh = live && onMesh,
+        sharesChannel1 = sharesChannel1,
     )
 
     fun refreshNow() {
@@ -1260,12 +1279,19 @@ class XvDropDownReceiver(
         } else {
             vs2Card.visibility = View.VISIBLE
             addVs2Btn.visibility = View.GONE
+            // Sharing channel 1 (server link / same channel): PTT2 talks on
+            // channel 1, so it's usable whenever channel 1 is, even with no
+            // channel 2 session of its own.
+            val share = controller.channel2Sharing()
+            val ch1Live = SlotRowPolicy.channel1Live(primary, connected, meshCarrying)
+            val ownLive = controller.secondaryRegistered() || controller.secondaryOnMesh()
             renderSlotRow(
                 v,
                 slot = 1,
                 channel = secondaryName,
-                live = controller.secondaryRegistered() || controller.secondaryOnMesh(),
+                live = ownLive || (share != SlotSharing.NONE && ch1Live),
                 connected = connected,
+                share = share,
             )
         }
         fitMainToContent(v)
@@ -1421,12 +1447,14 @@ class XvDropDownReceiver(
         channel: String?,
         live: Boolean,
         connected: Boolean,
+        share: SlotSharing = SlotSharing.NONE,
     ) {
         val ids = slotViews(slot)
         val listenOnly = live && !controller.canSpeakOnSlot(slot)
         // Server down, a mesh leg carrying the slot: Bluebonnet accents.
         val onMesh = live && !connected
-        renderSlotHeader(v, ids, slot, channel, live, onMesh)
+        val shared = share != SlotSharing.NONE
+        renderSlotHeader(v, ids, slot, channel, live, onMesh, share)
         // TalkBack: the slot badge is decorative, so the header names the slot.
         v.findViewById<View>(if (slot == 0) R.id.xv_ptt_header_1 else R.id.xv_ptt_header_2).contentDescription =
             "Channel ${slot + 1}: ${channel?.let { MumbleTransport.lobbyLabel(it) } ?: "none"}. Opens the channel list."
@@ -1445,9 +1473,13 @@ class XvDropDownReceiver(
         )
         renderSlotActivity(
             v.findViewById(ids.activity),
-            speakers = if (live) controller.activeSpeakers(slot) else emptyList(),
-            idleText = ptt1Hint(slot) ?: meshEp?.let { "${idle.first} · $it" } ?: idle.first,
-            idleColor = if (ptt1Hint(slot) != null) R.color.xv_voice else idle.second,
+            speakers = if (live && !shared) controller.activeSpeakers(slot) else emptyList(),
+            idleText =
+            sharedIdleText(share)
+                ?: ptt1Hint(slot)
+                ?: meshEp?.let { "${idle.first} · $it" }
+                ?: idle.first,
+            idleColor = if (!shared && ptt1Hint(slot) != null) R.color.xv_voice else idle.second,
         )
         renderSlotPtt(
             v.findViewById(ids.ptt),
@@ -1456,6 +1488,7 @@ class XvDropDownReceiver(
             listenOnly = listenOnly,
             transmitting = live && controller.isTransmittingOnSlot(slot),
             onMesh = onMesh,
+            shared = shared,
         )
     }
 
@@ -1467,36 +1500,59 @@ class XvDropDownReceiver(
         channel: String?,
         live: Boolean,
         onMesh: Boolean,
+        share: SlotSharing = SlotSharing.NONE,
     ) {
         val res = pluginContext.resources
+        // Sharing channel 1: channel 2 is drawn off (outline badge, dim
+        // name) and marked, since its own audio and talk ride channel 1.
+        val shared = share != SlotSharing.NONE
         v.findViewById<TextView>(ids.badge).apply {
             setBackgroundResource(
                 when {
-                    !live -> R.drawable.xv_hex_badge_off
+                    !live || shared -> R.drawable.xv_hex_badge_off
                     onMesh -> R.drawable.xv_hex_badge_mesh
                     else -> R.drawable.xv_hex_badge
                 },
             )
-            setTextColor(res.getColor(if (live) R.color.xv_bg else R.color.xv_text_dim, null))
+            setTextColor(res.getColor(if (live && !shared) R.color.xv_bg else R.color.xv_text_dim, null))
         }
         val display = channel?.let { MumbleTransport.lobbyLabel(it) } ?: "Pick a channel"
         val mission = slot == 0 && channel != null && controller.missionDrivesChannel1()
         v.findViewById<TextView>(ids.name).apply {
             // ⚑ = channel 1 follows the active mission (Settings › Server).
-            text = if (mission) "⚑ $display  ▾" else "$display  ▾"
-            contentDescription = if (mission) "Channel ${slot + 1}: $display, set by the active mission" else null
-            setTextColor(res.getColor(if (live) R.color.xv_text else R.color.xv_text_dim, null))
+            // 🔗 = channel 2 is linked to channel 1 on the server.
+            text =
+                when {
+                    mission -> "⚑ $display  ▾"
+                    share == SlotSharing.LINKED -> "🔗 $display  ▾"
+                    else -> "$display  ▾"
+                }
+            contentDescription =
+                when {
+                    mission -> "Channel ${slot + 1}: $display, set by the active mission"
+                    shared -> "Channel ${slot + 1}: $display, ${sharedIdleText(share)}"
+                    else -> null
+                }
+            setTextColor(res.getColor(if (live && !shared) R.color.xv_text else R.color.xv_text_dim, null))
         }
         val memberCount = controller.channelMembersForSlot(slot)?.members?.size ?: 0
         v.findViewById<TextView>(ids.members).apply {
             // INVISIBLE, not GONE, and a fixed width (xv_main.xml): the
             // PTT beside it shares the row by weight, so a count that
             // appears, hides or changes width must never move the button.
-            visibility = if (live) View.VISIBLE else View.INVISIBLE
+            visibility = if (live && !shared) View.VISIBLE else View.INVISIBLE
             text = "👥 $memberCount"
             contentDescription = "$memberCount ${if (memberCount == 1) "member" else "members"} on channel ${slot + 1}"
         }
     }
+
+    // Channel 2's idle line while it shares channel 1's audio, else null.
+    private fun sharedIdleText(share: SlotSharing): String? =
+        when (share) {
+            SlotSharing.LINKED -> "linked to channel 1 · PTT2 talks on channel 1"
+            SlotSharing.SAME_CHANNEL -> "same channel as channel 1 · PTT2 talks on channel 1"
+            SlotSharing.NONE -> null
+        }
 
     // Idle line text + colour. Mesh carrying voice with the server down
     // reads "mesh" in Bluebonnet (system state) and the row stays usable.
@@ -1551,6 +1607,9 @@ class XvDropDownReceiver(
         listenOnly: Boolean,
         transmitting: Boolean,
         onMesh: Boolean = false,
+        // Channel 2 sharing channel 1: still pressable (it keys channel 1)
+        // but dimmed like the rest of the row.
+        shared: Boolean = false,
     ) {
         val enabled = live || slot == 0
         // A disabled view gets no UP/CANCEL: release before disabling it.
@@ -1566,6 +1625,7 @@ class XvDropDownReceiver(
             when {
                 !live -> 0.4f
                 listenOnly -> 0.5f
+                shared && !transmitting -> 0.55f
                 else -> 1.0f
             }
         // Held (finger down, not yet on the air): draw the pressed look
@@ -1587,6 +1647,7 @@ class XvDropDownReceiver(
                 transmitting -> ", transmitting"
                 listenOnly -> ", listen only"
                 !live -> ", not available"
+                shared -> ", talks on channel 1"
                 else -> ""
             }
         ptt.contentDescription = "Push to talk on channel ${slot + 1}$state"
@@ -1875,10 +1936,19 @@ class XvDropDownReceiver(
         state: ChannelListState,
     ) {
         val res = pluginContext.resources
-        val on2 = state.ch2 != null
+        // Channel 2 sharing channel 1 (link / same channel) is drawn off.
+        val share = if (state.ch2 != null) controller.channel2Sharing() else SlotSharing.NONE
+        val on2 = state.ch2 != null && share == SlotSharing.NONE
         v.findViewById<TextView>(R.id.xv_channels_slot_1).text = state.ch1?.let { MumbleTransport.lobbyLabel(it) } ?: "—"
         v.findViewById<TextView>(R.id.xv_channels_slot_2).apply {
-            text = state.ch2?.let { MumbleTransport.lobbyLabel(it) } ?: "off"
+            val name = state.ch2?.let { MumbleTransport.lobbyLabel(it) }
+            text =
+                when {
+                    name == null -> "off"
+                    share == SlotSharing.LINKED -> "🔗 $name"
+                    else -> name
+                }
+            contentDescription = sharedIdleText(share)?.let { "Channel 2: $name, $it" }
             setTextColor(res.getColor(if (on2) R.color.xv_text else R.color.xv_text_dim, null))
         }
         v.findViewById<TextView>(R.id.xv_channels_slot_2_badge).apply {

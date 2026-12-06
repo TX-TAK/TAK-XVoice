@@ -733,6 +733,7 @@ class XvMapComponent : AbstractMapComponent() {
                 }
                 try {
                     refreshSlot1GateIfChanged()
+                    noteChannel2SharingChange()
                 } catch (t: Throwable) {
                     Log.w(TAG, "slot-1 gate refresh threw", t)
                 }
@@ -2694,6 +2695,8 @@ class XvMapComponent : AbstractMapComponent() {
             }
 
             override fun secondaryChannelName(): String? = lastSecondaryChannel?.takeIf { it.isNotBlank() }
+
+            override fun channel2Sharing(): com.atakmap.android.xv.transport.SlotSharing = channel2SharingNow()
 
             override fun secondaryOnMesh(): Boolean = meshCarriesSlot1()
 
@@ -6992,12 +6995,63 @@ class XvMapComponent : AbstractMapComponent() {
     // channel 2 session the VS1 != VS2 guard never starts).
     private fun channel2SharesChannel1(): Boolean {
         val transport = mumbleTransport() ?: return false
+        return transport.slotsShareAudio() || savedChannel2Collision(transport)
+    }
+
+    // Saved channel 2 names channel 1's channel (no channel 2 session).
+    private fun savedChannel2Collision(transport: MumbleTransport): Boolean {
         val sec = lastSecondaryChannel
-        val savedCollision =
-            !sec.isNullOrBlank() &&
-                com.atakmap.android.xv.transport.AutoJoinPolicy
-                    .sameChannel(sec, transport.joinedChannelName())
-        return transport.slotsShareAudio() || savedCollision
+        return !sec.isNullOrBlank() &&
+            com.atakmap.android.xv.transport.AutoJoinPolicy
+                .sameChannel(sec, transport.joinedChannelName())
+    }
+
+    // How channel 2 shares channel 1 for the UI. NONE while channel 2 is
+    // off or a swap is in flight (its legs pass through one channel briefly
+    // and must not flash the linked marking or toast).
+    private fun channel2SharingNow(): com.atakmap.android.xv.transport.SlotSharing {
+        val transport = mumbleTransport()
+        val off = transport == null || lastSecondaryChannel.isNullOrBlank() || transport.isSwapInFlight()
+        return if (off) {
+            com.atakmap.android.xv.transport.SlotSharing.NONE
+        } else {
+            val live = transport!!.slotSharing()
+            if (live == com.atakmap.android.xv.transport.SlotSharing.NONE && savedChannel2Collision(transport)) {
+                com.atakmap.android.xv.transport.SlotSharing.SAME_CHANNEL
+            } else {
+                live
+            }
+        }
+    }
+
+    // Toast once when channel 2 starts or stops sharing channel 1's audio
+    // (a server link, or an admin putting both on one channel). 1 Hz tick.
+    @Volatile
+    private var lastChannel2Sharing = com.atakmap.android.xv.transport.SlotSharing.NONE
+
+    private fun noteChannel2SharingChange() {
+        val now = channel2SharingNow()
+        val prev = lastChannel2Sharing
+        if (now == prev || mumbleTransport()?.isSwapInFlight() == true) return
+        lastChannel2Sharing = now
+        val msg =
+            when (now) {
+                com.atakmap.android.xv.transport.SlotSharing.LINKED ->
+                    "Channels 1 and 2 are linked on the server — each talker is heard once; PTT2 talks on channel 1"
+                com.atakmap.android.xv.transport.SlotSharing.SAME_CHANNEL ->
+                    "Channel 2 is on channel 1's channel — PTT2 talks on channel 1"
+                com.atakmap.android.xv.transport.SlotSharing.NONE -> "Channels 1 and 2 are separate again"
+            }
+        Log.i(TAG, "channel 2 sharing $prev → $now")
+        MapView.getMapView()?.let { mv ->
+            mv.post {
+                try {
+                    android.widget.Toast.makeText(mv.context, msg, android.widget.Toast.LENGTH_LONG).show()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "channel 2 sharing toast threw", t)
+                }
+            }
+        }
     }
 
     // Channel 2 going live / dropping changes the PTT2 gate without any

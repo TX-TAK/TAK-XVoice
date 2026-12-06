@@ -65,6 +65,13 @@ object MapHudPolicy {
 
         /** Server has you listen-only, or the slot isn't live (dim). */
         UNAVAILABLE,
+
+        /**
+         * Channel 2 shares channel 1's audio (server link / same channel):
+         * drawn dim like UNAVAILABLE but still pressable — PTT2 keys
+         * channel 1. Labelled LINKED.
+         */
+        LINKED,
     }
 
     data class SlotState(
@@ -77,6 +84,8 @@ object MapHudPolicy {
         // The server is down and a mesh leg is carrying this slot: drawn
         // in Bluebonnet (system / network) instead of the voice Honey.
         val onMesh: Boolean = false,
+        // Channel 2 is sharing channel 1's audio; PTT2 talks on channel 1.
+        val sharesChannel1: Boolean = false,
     )
 
     data class Button(
@@ -123,6 +132,7 @@ object MapHudPolicy {
                 denied -> Look.DENIED
                 held -> Look.PRESSED
                 !s.live || s.listenOnly -> Look.UNAVAILABLE
+                s.sharesChannel1 -> Look.LINKED
                 s.talkers.isNotEmpty() -> Look.RECEIVING
                 else -> Look.IDLE
             }
@@ -130,6 +140,7 @@ object MapHudPolicy {
             when (look) {
                 Look.TRANSMITTING -> "TX"
                 Look.DENIED -> "DENIED"
+                Look.LINKED -> "LINKED"
                 else -> labelName(s.channel)
             }
         return Button(s.slot, look, label, onMesh = s.onMesh)

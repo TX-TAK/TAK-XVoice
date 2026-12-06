@@ -219,4 +219,21 @@ class MapHudPolicyTest {
         )
         assertEquals(1, MapHudPolicy.talkerLines(a, null).size)
     }
+
+    @Test
+    fun `channel 2 sharing channel 1 is drawn LINKED but stays pressable`() {
+        val s = slot(1).copy(sharesChannel1 = true, talkers = listOf("Bravo-2"))
+        val b = MapHudPolicy.button(s)
+        assertEquals(MapHudPolicy.Look.LINKED, b.look)
+        assertEquals("LINKED", b.label)
+        // Pressing and transmitting still look like any other press.
+        assertEquals(MapHudPolicy.Look.PRESSED, MapHudPolicy.button(s, held = true).look)
+        assertEquals(MapHudPolicy.Look.TRANSMITTING, MapHudPolicy.button(s.copy(transmitting = true)).look)
+    }
+
+    @Test
+    fun `channel 2 sharing but not live stays UNAVAILABLE`() {
+        val s = slot(1).copy(live = false, sharesChannel1 = true)
+        assertEquals(MapHudPolicy.Look.UNAVAILABLE, MapHudPolicy.button(s).look)
+    }
 }
