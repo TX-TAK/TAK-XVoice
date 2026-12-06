@@ -17,7 +17,7 @@ class BridgeMetaTest {
             stationId = "UNIT-12",
             channelLabel = "151.625",
             tone = ToneSpec.Ctcss(100.0),
-            txMode = TxMode.CONTROL_OPERATOR,
+            txMode = TxMode.MEMBERS,
             iface = RadioInterfaceKind.BLUETOOTH_HT,
             net = "Example Club Net",
         )
@@ -61,9 +61,9 @@ class BridgeMetaTest {
         assertEquals(TxMode.OFF, marine.effectiveTx)
         assertTrue(marine.toComment().contains("tx=off"))
         val gmrs = BridgeMeta(service = RadioService.P95E, txMode = TxMode.MEMBERS)
-        assertEquals(TxMode.CONTROL_OPERATOR, gmrs.effectiveTx)
-        val ham = BridgeMeta(service = RadioService.P97, txMode = TxMode.CONTROL_OPERATOR)
-        assertEquals(TxMode.CONTROL_OPERATOR, ham.effectiveTx)
+        assertEquals(TxMode.MEMBERS, gmrs.effectiveTx)
+        assertEquals(TxMode.OFF, RadioService.P95E.defaultTx)
+        assertEquals(TxMode.OFF, TxMode.fromWire("ctl"))
     }
 
     @Test

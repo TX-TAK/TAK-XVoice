@@ -67,7 +67,7 @@ class RadioServiceTest {
     @Test
     fun `tx mode coerce picks the stricter`() {
         assertEquals(TxMode.OFF, TxMode.MEMBERS.coerceAtMost(TxMode.OFF))
-        assertEquals(TxMode.CONTROL_OPERATOR, TxMode.CONTROL_OPERATOR.coerceAtMost(TxMode.MEMBERS))
+        assertEquals(TxMode.MEMBERS, TxMode.MEMBERS.coerceAtMost(TxMode.MEMBERS))
     }
 
     @Test

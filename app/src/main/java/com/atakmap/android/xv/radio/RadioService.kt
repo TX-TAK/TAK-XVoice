@@ -5,18 +5,16 @@ enum class TxMode(val wire: String, val label: String) {
     /** Receive only; the bridge never keys the radio. */
     OFF("off", "Receive only"),
 
-    /** Only the control operator's own speech is relayed to RF. */
-    CONTROL_OPERATOR("ctl", "Control operator only"),
-
-    /** Any channel member the server lets speak is relayed to RF. */
-    MEMBERS("members", "Authorized members"),
+    /** Any channel member the server lets speak is relayed to RF; the server's ACLs decide who. */
+    MEMBERS("members", "Anyone authorized on the channel"),
     ;
 
     /** The stricter of this and [limit]. */
     fun coerceAtMost(limit: TxMode): TxMode = if (ordinal <= limit.ordinal) this else limit
 
     companion object {
-        fun fromWire(s: String?): TxMode? = entries.firstOrNull { it.wire == s }
+        // "ctl" (control operator only) was retired; anyone who had it saved is back on receive only.
+        fun fromWire(s: String?): TxMode? = if (s == "ctl") OFF else entries.firstOrNull { it.wire == s }
     }
 }
 
@@ -79,23 +77,23 @@ enum class RadioService(
     P90(
         "P90", "Land mobile (business, commercial, public safety)",
         listOf(RadioClass.PUBLIC_SAFETY, RadioClass.COMMERCIAL, RadioClass.BUSINESS),
-        LicenseRequirement.REQUIRED, TxMode.CONTROL_OPERATOR, TxMode.MEMBERS, 1800, true, "Call sign / unit ID",
+        LicenseRequirement.REQUIRED, TxMode.OFF, TxMode.MEMBERS, 1800, true, "Call sign / unit ID",
     ),
     P95E(
         "P95E", "GMRS", listOf(RadioClass.PERSONAL), LicenseRequirement.REQUIRED,
-        TxMode.CONTROL_OPERATOR, TxMode.CONTROL_OPERATOR, 900, true, "Call sign",
+        TxMode.OFF, TxMode.MEMBERS, 900, true, "Call sign",
     ),
     P95B(
         "P95B", "FRS", listOf(RadioClass.PERSONAL), LicenseRequirement.NONE,
-        TxMode.CONTROL_OPERATOR, TxMode.CONTROL_OPERATOR, null, false, "Unit ID",
+        TxMode.OFF, TxMode.MEMBERS, null, false, "Unit ID",
     ),
     P95J(
         "P95J", "MURS", listOf(RadioClass.PERSONAL), LicenseRequirement.NONE,
-        TxMode.CONTROL_OPERATOR, TxMode.CONTROL_OPERATOR, null, false, "Unit ID",
+        TxMode.OFF, TxMode.MEMBERS, null, false, "Unit ID",
     ),
     P95D(
         "P95D", "Citizens band", listOf(RadioClass.PERSONAL), LicenseRequirement.NONE,
-        TxMode.CONTROL_OPERATOR, TxMode.CONTROL_OPERATOR, null, false, "Unit ID",
+        TxMode.OFF, TxMode.MEMBERS, null, false, "Unit ID",
     ),
     P80(
         "P80", "Marine", listOf(RadioClass.MARINE), LicenseRequirement.VARIES,

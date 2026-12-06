@@ -3313,7 +3313,12 @@ class XvDropDownReceiver(
                 if (c.service.effectiveTx(c.txMode) == TxMode.OFF) {
                     "This service is receive-only here: audio from the radio reaches the channel, nothing goes back out."
                 } else {
-                    "Control operator: only this phone's operator may key the radio. Members: anyone in the channel may."
+                    "Anyone the server lets speak in this channel can key the radio. Who may speak is set by the server's permissions." +
+                        if (c.service == RadioService.P97) {
+                            ""
+                        } else {
+                            " Rules for this radio service may restrict linking a radio to other networks: check them before enabling."
+                        }
                 }
             val st = RadioBridgeStatus.compute(c, controller.radioBridgeLink(), usbAudioRoutingDisabled())
             v.findViewById<TextView>(R.id.xv_settings_radio_status).text =

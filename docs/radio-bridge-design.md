@@ -284,15 +284,17 @@ The attached radio is assumed to be type-certified for its service.
 | `P97` | Amateur | Authorized members | Callsign required; station ID at intervals and at end; remote members are third-party traffic under a control operator. |
 | `P90` | Commercial / business / public safety | As licensed | ID and operating rules per the license. |
 | `P80` | Marine | Receive only | Use ashore is restricted. |
-| `P95E` | GMRS | Control operator only | Rules restrict connecting to other networks; internet-linked remote TX is disputed. |
-| `P95B` | FRS | Control operator only | Same caution. |
-| `P95J` | MURS | Control operator only | Same caution. |
-| `P95D` | CB | Control operator only | Same caution. |
+| `P95E` | GMRS | Receive only | Rules restrict connecting to other networks; internet-linked remote TX is disputed. The operator may enable transmit and is shown the caution. |
+| `P95B` | FRS | Receive only | Same caution. |
+| `P95J` | MURS | Receive only | Same caution. |
+| `P95D` | CB | Receive only | Same caution. |
 | `P87` | Aviation | Receive only | Listening only. |
 
-Transmit modes: **Off (receive only)**, **control operator only**,
-**authorized members**. The service profile sets the default and the maximum;
-the control operator can only restrict further.
+Transmit modes: **Receive only** and **Anyone authorized on the channel**
+(the server's permissions decide who may speak). A "control operator only"
+mode was dropped: the engine could not tell the operator from anyone else, and
+the radio can be driven remotely from another device anyway. Services whose
+rules restrict network-linked transmit default to receive only.
 
 ## 10. Control operator experience
 

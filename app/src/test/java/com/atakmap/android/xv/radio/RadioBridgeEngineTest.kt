@@ -72,7 +72,7 @@ class RadioBridgeEngineTest {
     private val radio = FakeRadio()
     private val rec = Rec()
 
-    private fun engine(mode: TxMode = TxMode.CONTROL_OPERATOR) =
+    private fun engine(mode: TxMode = TxMode.MEMBERS) =
         RadioBridgeEngine(radio, FakeEncoder(), FakeDecoder(), rec, mode, 10_000, { now }).also {
             it.onLinkChanged(true, null)
         }

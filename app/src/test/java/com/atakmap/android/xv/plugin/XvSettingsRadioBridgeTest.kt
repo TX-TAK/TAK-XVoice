@@ -48,7 +48,7 @@ class XvSettingsRadioBridgeTest {
             stationId = "UNIT-7",
             channelLabel = "151.625",
             tone = ToneSpec.Ctcss(110.9),
-            txMode = TxMode.CONTROL_OPERATOR,
+            txMode = TxMode.MEMBERS,
             radioChannel = "Support-Radio",
             netName = "Example Club Net",
             txTimeoutSec = 90,

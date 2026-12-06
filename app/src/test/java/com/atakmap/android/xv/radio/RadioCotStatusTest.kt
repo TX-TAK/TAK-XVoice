@@ -15,7 +15,7 @@ class RadioCotStatusTest {
             stationId = "UNIT-7",
             channelLabel = "151.625",
             tone = ToneSpec.Ctcss(100.0),
-            txMode = TxMode.CONTROL_OPERATOR,
+            txMode = TxMode.MEMBERS,
             net = "Example Club Net",
         )
 
