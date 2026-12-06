@@ -17,6 +17,7 @@ data class RadioCotStatus(
     fun toAttributes(): Map<String, String> =
         buildMap {
             put("id", meta.id)
+            meta.net?.takeIf { it.isNotBlank() }?.let { put("net", it) }
             put("svc", meta.service.code)
             put("cls", meta.radioClass.wire)
             put("lic", meta.service.license.wire)
@@ -53,6 +54,7 @@ data class RadioCotStatus(
                     tone = tone,
                     txMode = tx,
                     iface = iface,
+                    net = a["net"]?.takeIf { it.isNotBlank() },
                 )
             val hasSettings = listOf("freq", "pwr", "bw", "sql").any { a[it] != null }
             val settings =

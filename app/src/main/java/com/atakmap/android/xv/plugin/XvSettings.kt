@@ -561,6 +561,7 @@ class XvSettings(
             ?: service.defaultClass
         return RadioBridgeConfig(
             enabled = p.getBoolean(PREF_RB_ENABLED, false),
+            netName = p.getString(PREF_RB_NET, "") ?: "",
             bridgeId = p.getString(PREF_RB_ID, null)?.takeIf { BridgeMeta.isValidId(it) } ?: "B1",
             service = service,
             radioClass = cls,
@@ -578,6 +579,7 @@ class XvSettings(
         prefs()?.edit()
             ?.putBoolean(PREF_RB_ENABLED, cfg.enabled)
             ?.putString(PREF_RB_ID, cfg.bridgeId)
+            ?.putString(PREF_RB_NET, cfg.netName.trim())
             ?.putString(PREF_RB_SERVICE, cfg.service.code)
             ?.putString(PREF_RB_CLASS, cfg.radioClass.wire)
             ?.putString(PREF_RB_STATION, cfg.stationId.trim())
@@ -609,6 +611,7 @@ class XvSettings(
 
         // Radio bridge. Do NOT change the string values: they are the on-disk keys.
         private const val PREF_RB_ENABLED = "radio_bridge_enabled"
+        private const val PREF_RB_NET = "radio_bridge_net_name"
         private const val PREF_RB_ID = "radio_bridge_id"
         private const val PREF_RB_SERVICE = "radio_bridge_service"
         private const val PREF_RB_CLASS = "radio_bridge_class"

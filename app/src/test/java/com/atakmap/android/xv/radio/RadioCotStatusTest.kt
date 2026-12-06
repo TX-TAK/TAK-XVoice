@@ -16,6 +16,7 @@ class RadioCotStatusTest {
             channelLabel = "151.625",
             tone = ToneSpec.Ctcss(100.0),
             txMode = TxMode.CONTROL_OPERATOR,
+            net = "Example Club Net",
         )
 
     @Test

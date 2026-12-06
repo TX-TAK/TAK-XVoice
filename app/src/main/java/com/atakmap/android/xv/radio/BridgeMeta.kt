@@ -32,6 +32,8 @@ data class BridgeMeta(
     val tone: ToneSpec = ToneSpec.None,
     val txMode: TxMode = service.defaultTx,
     val iface: RadioInterfaceKind = RadioInterfaceKind.USB_CABLE,
+    /** Name of the radio net this bridge serves on the RF side, e.g. a club or net name. Distinct from the server channel it is linked to. */
+    val net: String? = null,
 ) {
     /** The transmit mode actually enforced (service limits applied). */
     val effectiveTx: TxMode get() = service.effectiveTx(txMode)
@@ -43,6 +45,7 @@ data class BridgeMeta(
     fun badge(): String =
         buildList {
             add("RADIO")
+            net?.takeIf { it.isNotBlank() }?.let { add(it) }
             add(service.code + " " + radioClass.label)
             channelLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
             if (tone != ToneSpec.None) add(tone.label)
@@ -52,6 +55,7 @@ data class BridgeMeta(
     fun details(): List<Pair<String, String>> =
         buildList {
             add("Bridge" to id)
+            net?.takeIf { it.isNotBlank() }?.let { add("Net" to it) }
             add("Service" to service.code + " " + service.label)
             add("Class" to radioClass.label)
             add("License" to service.license.label)
@@ -67,6 +71,7 @@ data class BridgeMeta(
         buildList {
             add("$TAG/$VERSION")
             add("id=${clean(id)}")
+            net?.takeIf { it.isNotBlank() }?.let { add("net=${clean(it)}") }
             add("svc=${service.code}")
             add("cls=${radioClass.wire}")
             add("lic=${service.license.wire}")
@@ -108,6 +113,8 @@ data class BridgeMeta(
                 tone = ToneSpec.parse(kv["tone"]) ?: ToneSpec.None,
                 txMode = TxMode.fromWire(kv["tx"]) ?: service.defaultTx,
                 iface = RadioInterfaceKind.fromWire(kv["if"]) ?: RadioInterfaceKind.USB_CABLE,
+                // The comment alphabet has no spaces; they travel as underscores.
+                net = kv["net"]?.replace('_', ' ')?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 

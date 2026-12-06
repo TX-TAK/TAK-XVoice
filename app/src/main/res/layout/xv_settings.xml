@@ -1055,7 +1055,15 @@
                 <TextView
                     style="@style/XV.SectionHeader"
                     android:layout_marginTop="16dp"
-                    android:text="Radio channel" />
+                    android:text="Radio net (the RF side)" />
+
+                <EditText
+                    android:id="@+id/xv_edit_radio_net"
+                    style="@style/XV.Field"
+                    android:layout_width="match_parent"
+                    android:hint="Net or club name"
+                    android:inputType="text"
+                    android:maxLength="32" />
 
                 <EditText
                     android:id="@+id/xv_edit_radio_label"
@@ -1075,15 +1083,17 @@
                 <TextView
                     style="@style/XV.SectionHeader"
                     android:layout_marginTop="16dp"
-                    android:text="Voice channel and transmit" />
+                    android:text="Linked server channel and transmit" />
 
-                <EditText
-                    android:id="@+id/xv_edit_radio_channel"
-                    style="@style/XV.Field"
-                    android:layout_width="match_parent"
-                    android:hint="Voice channel name on the server"
-                    android:inputType="text"
-                    android:maxLength="32" />
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_channel"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Radio voice channel" />
+
+                <TextView
+                    android:id="@+id/xv_label_radio_channel_note"
+                    style="@style/XV.CaptionBlock"
+                    android:text="" />
                 <TextView
                     style="@style/XV.CaptionBlock"
                     android:text="Create this channel on the server. This phone locks its second voice slot to it while the bridge is on." />

@@ -2982,6 +2982,9 @@ class XvDropDownReceiver(
         refresh()
     }
 
+    // Repaints the Radio tab (channel list, status) when it is shown.
+    private var radioSectionRefresh: (() -> Unit)? = null
+
     private fun wireSettingsTabs(v: View) {
         // Order matches the tab strip: Devices | TX/RX | Server | Mesh | Radio.
         val tabs =
@@ -2999,6 +3002,7 @@ class XvDropDownReceiver(
         val res = pluginContext.resources
 
         fun select(idx: Int) {
+            if (idx == sections.lastIndex) radioSectionRefresh?.invoke()
             sections.forEachIndexed { i, s -> s.visibility = if (i == idx) View.VISIBLE else View.GONE }
             tabs.forEachIndexed { i, b ->
                 val on = i == idx
@@ -3199,7 +3203,8 @@ class XvDropDownReceiver(
         val tx = v.findViewById<Spinner>(R.id.xv_spinner_radio_tx)
         val station = v.findViewById<EditText>(R.id.xv_edit_radio_station)
         val label = v.findViewById<EditText>(R.id.xv_edit_radio_label)
-        val channel = v.findViewById<EditText>(R.id.xv_edit_radio_channel)
+        val net = v.findViewById<EditText>(R.id.xv_edit_radio_net)
+        val channelSp = v.findViewById<Spinner>(R.id.xv_spinner_radio_channel)
         val services = RadioService.entries
         var rendering = false
 
@@ -3273,7 +3278,8 @@ class XvDropDownReceiver(
             station.hint = c.service.stationIdLabel
             if (!station.hasFocus()) station.setText(c.stationId)
             if (!label.hasFocus()) label.setText(c.channelLabel)
-            if (!channel.hasFocus()) channel.setText(c.radioChannel)
+            if (!net.hasFocus()) net.setText(c.netName)
+            renderRadioChannelPicker(v, channelSp, c.radioChannel) { name -> update { it.copy(radioChannel = name) } }
             v.findViewById<TextView>(R.id.xv_label_radio_tx).text =
                 if (c.service.effectiveTx(c.txMode) == TxMode.OFF) {
                     "This service is receive-only here: audio from the radio reaches the channel, nothing goes back out."
@@ -3317,8 +3323,67 @@ class XvDropDownReceiver(
         }
         watch(station) { c, t -> c.copy(stationId = t) }
         watch(label) { c, t -> c.copy(channelLabel = t) }
-        watch(channel) { c, t -> c.copy(radioChannel = t) }
+        watch(net) { c, t -> c.copy(netName = t) }
+        radioSectionRefresh = { render() }
         render()
+    }
+
+    // The Radio tab's channel picker: the server's channels the operator may
+    // join (never channel 1, which the bridge phone also uses). The saved
+    // channel stays visible and selected even when the server is not
+    // connected or no longer lists it, so a disconnect never silently
+    // clears the setting.
+    private fun renderRadioChannelPicker(
+        v: View,
+        sp: Spinner,
+        saved: String,
+        onPick: (String) -> Unit,
+    ) {
+        val primary = controller.currentChannelName()
+        val unauthorized = com.atakmap.android.xv.transport.mumble.MumbleSession.ChannelInfo.Participation.UNAUTHORIZED
+        val server =
+            controller
+                .availableChannels()
+                .filter { it.participation != unauthorized && it.parentId >= 0 }
+                .map { it.name }
+                .filterNot { it.equals(primary, ignoreCase = true) }
+                .sortedBy { it.lowercase() }
+        val offline = server.isEmpty()
+        val items = ArrayList<String>()
+        items += ""
+        items += server
+        if (saved.isNotBlank() && server.none { it.equals(saved, ignoreCase = true) }) items += saved
+        val labels =
+            items.map {
+                when {
+                    it.isEmpty() -> "Choose a channel…"
+                    it !in server -> "$it (not on server)"
+                    else -> it
+                }
+            }
+        sp.onItemSelectedListener = null
+        sp.adapter = ArrayAdapter(pluginContext, R.layout.xv_spinner_item, labels)
+        sp.setSelection(items.indexOfFirst { it.equals(saved, ignoreCase = true) }.coerceAtLeast(0), false)
+        sp.onItemSelectedListener =
+            object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: android.widget.AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long,
+                ) {
+                    val pick = items.getOrNull(position) ?: return
+                    if (!pick.equals(saved, ignoreCase = true)) onPick(pick)
+                }
+
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            }
+        v.findViewById<TextView>(R.id.xv_label_radio_channel_note).text =
+            if (offline) {
+                "Connect to the server to pick from its channels. The server operator creates the radio channel."
+            } else {
+                "The server operator creates the radio channel; it only lists here if you may join it."
+            }
     }
 
     // Android's "Disable USB audio routing" developer option. Needed so a

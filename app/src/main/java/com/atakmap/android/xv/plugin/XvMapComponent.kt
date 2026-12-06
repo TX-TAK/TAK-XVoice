@@ -1316,6 +1316,27 @@ class XvMapComponent : AbstractMapComponent() {
                         Log.i(TAG, "meshVoiceEnabled = $enabled (legs reconcile on next tick)")
                     }
 
+                    override fun setRadioBridge(
+                        enabled: Boolean?,
+                        service: String?,
+                        station: String?,
+                        channel: String?,
+                        label: String?,
+                        tx: String?,
+                    ) {
+                        var c = settings.persistedRadioBridge()
+                        com.atakmap.android.xv.radio.RadioService.fromCode(service)?.let {
+                            c = c.copy(service = it, radioClass = it.defaultClass, txMode = it.defaultTx)
+                        }
+                        station?.let { c = c.copy(stationId = it) }
+                        channel?.let { c = c.copy(radioChannel = it) }
+                        label?.let { c = c.copy(channelLabel = it) }
+                        com.atakmap.android.xv.radio.TxMode.fromWire(tx)?.let { c = c.copy(txMode = it) }
+                        enabled?.let { c = c.copy(enabled = it) }
+                        applyRadioBridgeConfig(c)
+                        Log.i(TAG, "RADIO_BRIDGE applied: enabled=${c.enabled} tx=${c.txMode.wire} blocker=${c.blocker()}")
+                    }
+
                     override fun reportPttInputIssue(
                         needsRepair: Boolean,
                         reason: String,
@@ -1516,6 +1537,7 @@ class XvMapComponent : AbstractMapComponent() {
                     addAction(DebugReceiver.ACTION_START_MULTICAST)
                     addAction(DebugReceiver.ACTION_STOP_MULTICAST)
                     addAction(DebugReceiver.ACTION_MESH_VOICE)
+                    addAction(DebugReceiver.ACTION_RADIO_BRIDGE)
                     addAction(DebugReceiver.ACTION_MESH_STATUS)
                     addAction(DebugReceiver.ACTION_PTT_INPUT_ISSUE)
                     addAction(DebugReceiver.ACTION_MESH_PLAN_EXPORT)
@@ -3218,13 +3240,7 @@ class XvMapComponent : AbstractMapComponent() {
 
             override fun radioBridgeLink(): com.atakmap.android.xv.radio.BridgeLink = radioLink
 
-            override fun setRadioBridgeConfig(cfg: RadioBridgeConfig) {
-                val before = radioSlotLock()
-                settings.persistRadioBridge(cfg)
-                applyRadioSlotLock(before)
-                radioCotPublisher?.setStatus(currentRadioCotStatus())
-                applyRadioBridgeService()
-            }
+            override fun setRadioBridgeConfig(cfg: RadioBridgeConfig) = applyRadioBridgeConfig(cfg)
 
             override fun setMeshVoiceEnabled(enabled: Boolean) {
                 Log.i(TAG, "Controller.setMeshVoiceEnabled($enabled)")
@@ -3768,6 +3784,16 @@ class XvMapComponent : AbstractMapComponent() {
 
     // What this phone tells the team about its radio bridge; null = nothing
     // to publish (off, or not configured well enough to be a real bridge).
+    // Persist a new bridge config and apply everything it drives: the slot-2
+    // lock, the CoT status and the service-side bridge.
+    private fun applyRadioBridgeConfig(cfg: RadioBridgeConfig) {
+        val before = radioSlotLock()
+        settings.persistRadioBridge(cfg)
+        applyRadioSlotLock(before)
+        radioCotPublisher?.setStatus(currentRadioCotStatus())
+        applyRadioBridgeService()
+    }
+
     // Start or stop the service-side bridge (cable + audio engine) to match
     // the saved config. Persistent so a service restart replays it.
     private fun applyRadioBridgeService() {

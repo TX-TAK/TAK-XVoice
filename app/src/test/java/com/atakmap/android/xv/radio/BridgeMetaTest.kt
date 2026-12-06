@@ -19,6 +19,7 @@ class BridgeMetaTest {
             tone = ToneSpec.Ctcss(100.0),
             txMode = TxMode.CONTROL_OPERATOR,
             iface = RadioInterfaceKind.BLUETOOTH_HT,
+            net = "Example Club Net",
         )
         val parsed = BridgeMeta.parseComment(meta.toComment())
         assertEquals(meta, parsed)
@@ -106,5 +107,15 @@ class BridgeMetaTest {
         assertFalse(BridgeMeta.isValidId("B0"))
         assertFalse(BridgeMeta.isValidId("b1"))
         assertFalse(BridgeMeta.isValidId("B"))
+    }
+
+    @Test
+    fun `net name is on the badge and in the details, with spaces surviving the comment`() {
+        val m = BridgeMeta(service = RadioService.P97, stationId = "AA0AA", net = "Example Club Net", channelLabel = "146.520")
+        assertTrue(m.badge().startsWith("RADIO · Example Club Net · P97"))
+        assertTrue(m.details().contains("Net" to "Example Club Net"))
+        assertTrue(m.toComment().contains("net=Example_Club_Net"))
+        assertEquals("Example Club Net", BridgeMeta.parseComment(m.toComment())?.net)
+        assertNull(BridgeMeta.parseComment(BridgeMeta(service = RadioService.P97).toComment())?.net)
     }
 }

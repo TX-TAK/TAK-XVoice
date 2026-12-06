@@ -8,6 +8,8 @@ data class RadioBridgeConfig(
     /** The bridge is switched on (it also needs the cable and a server link to do anything). */
     val enabled: Boolean = false,
     val bridgeId: String = "B1",
+    /** The radio net this bridge serves (RF side), e.g. a club or net name. The server channel is [radioChannel]. */
+    val netName: String = "",
     val service: RadioService = RadioService.P97,
     val radioClass: RadioClass = service.defaultClass,
     val stationId: String = "",
@@ -35,6 +37,7 @@ data class RadioBridgeConfig(
             tone = tone,
             txMode = txMode,
             iface = iface,
+            net = netName.ifBlank { null },
         )
 
     /** Why the bridge cannot start yet, or null when it is ready. */

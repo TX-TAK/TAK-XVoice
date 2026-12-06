@@ -50,6 +50,7 @@ class XvSettingsRadioBridgeTest {
             tone = ToneSpec.Ctcss(110.9),
             txMode = TxMode.CONTROL_OPERATOR,
             radioChannel = "Support-Radio",
+            netName = "Example Club Net",
             txTimeoutSec = 90,
         )
         settings.persistRadioBridge(cfg)
