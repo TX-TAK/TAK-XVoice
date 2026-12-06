@@ -535,11 +535,14 @@ class XvMapComponent : AbstractMapComponent() {
                     }
                     lastSecondaryChannelLoaded = true
                 }
-                lastSecondaryChannelMem
+                SecondarySlotLock.effective(lastSecondaryChannelMem, radioSlotLock())
             }
         set(value) {
             val v = value?.trim()?.takeIf { it.isNotEmpty() }
             synchronized(lastSecondaryChannelLock) {
+                // Radio bridge on: slot 2 belongs to the radio channel and the
+                // operator's own channel 2 stays stored untouched until it is off.
+                if (!SecondarySlotLock.mayChange(radioSlotLock())) return
                 lastSecondaryChannelMem = v
                 if (heldMapView != null) {
                     lastSecondaryChannelLoaded = true
@@ -3184,7 +3187,9 @@ class XvMapComponent : AbstractMapComponent() {
             override fun radioBridgeConfig(): RadioBridgeConfig = settings.persistedRadioBridge()
 
             override fun setRadioBridgeConfig(cfg: RadioBridgeConfig) {
+                val before = radioSlotLock()
                 settings.persistRadioBridge(cfg)
+                applyRadioSlotLock(before)
             }
 
             override fun setMeshVoiceEnabled(enabled: Boolean) {
@@ -6515,6 +6520,7 @@ class XvMapComponent : AbstractMapComponent() {
     // Asks the transport the same question swapChannels will (no drift
     // between the greyed button and the tap's toast).
     private fun swapUnavailableReasonInternal(): String? {
+        SecondarySlotLock.swapRefusal(radioSlotLock())?.let { return it }
         val t =
             mumbleTransport()
                 ?: return com.atakmap.android.xv.transport.ChannelSwap.refusalMessage(
@@ -6529,6 +6535,10 @@ class XvMapComponent : AbstractMapComponent() {
     // the speaker-mic buttons: PTT1 stays bound to slot 0 and PTT2 to
     // slot 1; the channels move between the slots instead.
     private fun swapChannelsInternal() {
+        SecondarySlotLock.swapRefusal(radioSlotLock())?.let {
+            toastOnMain(it)
+            return
+        }
         val t = mumbleTransport()
         if (t == null) {
             toast("Not connected — can't swap channels")
@@ -6628,8 +6638,34 @@ class XvMapComponent : AbstractMapComponent() {
         meshTickHandler.post { toast(message) }
     }
 
+    // The radio channel slot 2 is locked to, or null. Only meaningful once
+    // prefs are reachable (heldMapView attached).
+    private fun radioSlotLock(): String? =
+        if (heldMapView == null) null else SecondarySlotLock.lockedChannel(settings.persistedRadioBridge())
+
+    // Re-point the live slot-2 session after the lock changed (bridge switched
+    // on/off or its channel edited), bypassing the operator-facing guard.
+    private fun applyRadioSlotLock(before: String?) {
+        val after = radioSlotLock()
+        if (!SecondarySlotLock.needsRetarget(before, after)) return
+        val target = lastSecondaryChannel.orEmpty()
+        val t = mumbleTransport() ?: return
+        if (t.retargetSecondary(target)) {
+            joinedChannelsBySlot.remove(1)
+            if (target.isEmpty()) selfSuppressedBySlot.remove(1)
+            pushSlot1CanSpeak()
+        } else {
+            toastOnMain("Couldn't move channel 2 to '$target'")
+        }
+        dropDown?.refreshNow()
+    }
+
     private fun setSecondaryChannelInternal(channelName: String) {
         val trimmed = channelName.trim()
+        if (!SecondarySlotLock.mayChange(radioSlotLock())) {
+            toastOnMain(SecondarySlotLock.LOCKED_MESSAGE)
+            return
+        }
         val t = mumbleTransport()
         if (t == null) {
             Log.w(TAG, "MUMBLE_SET_SECONDARY: no active Mumble transport — recording for next connect")
