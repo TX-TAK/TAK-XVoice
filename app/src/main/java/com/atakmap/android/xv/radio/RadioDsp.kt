@@ -76,28 +76,45 @@ class Biquad private constructor(
  * sub-audible tone leakage (high-pass 300 Hz), trims hiss (low-pass 3.4 kHz),
  * and levels the voice so a weak and a strong station come out about equally
  * loud. [levelPct] is the operator's overall RX level on top of that.
+ * [noiseReduction] and [autoGain] can each be switched off.
  */
 class RxConditioner(sampleRate: Int = 48_000) {
     private val hp = Biquad.highPass(sampleRate, 300.0)
     private val lp = Biquad.lowPass(sampleRate, 3_400.0)
+    private val denoiser = SpectralDenoiser()
     private var gain = 1.0
 
     @Volatile var levelPct = 100
 
+    @Volatile var noiseReduction = true
+
+    @Volatile var autoGain = true
+
     /** Start of a new transmission: forget the previous station's level. */
     fun reset() {
-        hp.reset()
-        lp.reset()
         gain = 1.0
     }
 
+    /**
+     * Condition one frame in place. Call it for every frame, also while the
+     * squelch is closed ([speech] false): that is how the noise floor is
+     * learned. The level follows only while [speech] is true.
+     */
     fun process(
         pcm: ShortArray,
         n: Int,
+        speech: Boolean = true,
     ) {
         if (n <= 0) return
         hp.process(pcm, n)
         lp.process(pcm, n)
+        if (noiseReduction) denoiser.process(pcm, n)
+        if (!speech) return
+        if (!autoGain) {
+            val g = levelPct / 100.0
+            for (i in 0 until n) pcm[i] = softClip(pcm[i] * g)
+            return
+        }
         var sum = 0.0
         for (i in 0 until n) sum += pcm[i].toDouble() * pcm[i]
         val rms = sqrt(sum / n)

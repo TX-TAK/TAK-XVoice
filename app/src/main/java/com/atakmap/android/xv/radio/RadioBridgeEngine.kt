@@ -41,9 +41,13 @@ class RadioBridgeEngine(
     fun setLevels(
         rxPct: Int,
         txPct: Int,
+        autoGain: Boolean,
+        noiseReduction: Boolean,
     ) {
         rxDsp.levelPct = rxPct
         txDsp.levelPct = txPct
+        rxDsp.autoGain = autoGain
+        rxDsp.noiseReduction = noiseReduction
     }
 
     private val acc = ShortArray(frame)
@@ -98,15 +102,16 @@ class RadioBridgeEngine(
             return
         }
         val open = squelch.update(levelDb(f, frame), clock())
+        // Squelch judges the raw level; every frame is conditioned, quiet ones
+        // too, so the noise reduction keeps learning the radio's hiss.
+        val clean = f.copyOf()
+        rxDsp.process(clean, frame, speech = open)
         if (open) {
             if (!rxOpen) {
                 rxOpen = true
                 rxDsp.reset()
                 publish(null)
             }
-            // Squelch judged the raw level above; people hear the conditioned audio.
-            val clean = f.copyOf()
-            rxDsp.process(clean, frame)
             sink.monitor(clean, frame)
             sink.rxOpus(encoder.encode(clean.copyOf()))
         } else if (rxOpen) {

@@ -1120,6 +1120,32 @@
                     style="@style/XV.Spinner"
                     android:contentDescription="Voice channel for the radio" />
 
+                <LinearLayout style="@style/XV.Row">
+
+                    <TextView
+                        android:id="@+id/xv_label_radio_agc"
+                        style="@style/XV.Row.Label"
+                        android:labelFor="@+id/xv_switch_radio_agc"
+                        android:text="Auto gain (even out weak and strong stations)" />
+
+                    <Switch
+                        android:id="@+id/xv_switch_radio_agc"
+                        style="@style/XV.Switch" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/XV.Row">
+
+                    <TextView
+                        android:id="@+id/xv_label_radio_nr"
+                        style="@style/XV.Row.Label"
+                        android:labelFor="@+id/xv_switch_radio_nr"
+                        android:text="Noise reduction (cut radio hiss)" />
+
+                    <Switch
+                        android:id="@+id/xv_switch_radio_nr"
+                        style="@style/XV.Switch" />
+                </LinearLayout>
+
                 <TextView
                     style="@style/XV.CaptionBlock"
                     android:text="Receive level: how loud radio audio is for people on the channel and on this phone. The bridge already levels weak and strong stations and filters rumble and hiss; raise this only if everything is quiet." />

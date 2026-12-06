@@ -191,6 +191,7 @@ interface IXvVoice {
     void radioBridgeStop();
     void radioBridgeTxOpus(in byte[] opus);
 
-    // Receive level and transmit drive in percent (v8, appended last).
-    void radioBridgeSetLevels(int rxPct, int txPct);
+    // Receive level and transmit drive in percent, plus auto gain and noise
+    // reduction (v8, appended last).
+    void radioBridgeSetLevels(int rxPct, int txPct, boolean autoGain, boolean noiseReduction);
 }

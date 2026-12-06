@@ -2256,9 +2256,11 @@ class XvVoiceService : Service() {
             override fun radioBridgeSetLevels(
                 rxPct: Int,
                 txPct: Int,
+                autoGain: Boolean,
+                noiseReduction: Boolean,
             ) {
                 assertAuthorizedCaller()
-                radioHost().setLevels(rxPct, txPct)
+                radioHost().setLevels(rxPct, txPct, autoGain, noiseReduction)
             }
 
             override fun radioBridgeTxOpus(opus: ByteArray?) {

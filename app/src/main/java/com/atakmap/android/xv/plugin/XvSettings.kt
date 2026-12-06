@@ -576,6 +576,8 @@ class XvSettings(
             rxLevelPct = RadioBridgeConfig.clampLevel(p.getInt(PREF_RB_RX_LEVEL, RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT)),
             txLevelPct = RadioBridgeConfig.clampLevel(p.getInt(PREF_RB_TX_LEVEL, TxConditioner.DEFAULT_LEVEL_PCT)),
             radioSlot = if (p.getInt(PREF_RB_SLOT, 2) == 1) 1 else 2,
+            autoGain = p.getBoolean(PREF_RB_AGC, true),
+            noiseReduction = p.getBoolean(PREF_RB_NR, true),
         )
     }
 
@@ -610,6 +612,8 @@ class XvSettings(
             ?.putInt(PREF_RB_RX_LEVEL, cfg.rxLevelPct)
             ?.putInt(PREF_RB_TX_LEVEL, cfg.txLevelPct)
             ?.putInt(PREF_RB_SLOT, if (cfg.radioSlot == 1) 1 else 2)
+            ?.putBoolean(PREF_RB_AGC, cfg.autoGain)
+            ?.putBoolean(PREF_RB_NR, cfg.noiseReduction)
             ?.apply()
     }
 
@@ -646,6 +650,8 @@ class XvSettings(
         private const val PREF_RB_RX_LEVEL = "radio_bridge_rx_level_pct"
         private const val PREF_RB_TX_LEVEL = "radio_bridge_tx_level_pct"
         private const val PREF_RB_SLOT = "radio_bridge_slot"
+        private const val PREF_RB_AGC = "radio_bridge_agc"
+        private const val PREF_RB_NR = "radio_bridge_noise_reduction"
         private const val PREF_RB_DISPLACED = "radio_bridge_displaced"
 
         // v2 supersedes the dev-only v1 flag, which preserved explicit PREFERRED.

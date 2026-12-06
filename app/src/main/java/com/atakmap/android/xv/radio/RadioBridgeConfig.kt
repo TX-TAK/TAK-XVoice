@@ -28,6 +28,10 @@ data class RadioBridgeConfig(
     val txLevelPct: Int = TxConditioner.DEFAULT_LEVEL_PCT,
     /** Which of the operator's voice channels carries the radio channel: 1 (PTT 1) or 2 (PTT 2). */
     val radioSlot: Int = 2,
+    /** Evens out weak and strong stations. */
+    val autoGain: Boolean = true,
+    /** Reduces the radio's background hiss. */
+    val noiseReduction: Boolean = true,
 ) {
     /** Keyer limit in milliseconds, clamped to the supported range. */
     fun txTimeoutMs(): Long = clampTimeout(txTimeoutSec) * 1000L

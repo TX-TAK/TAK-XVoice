@@ -3279,6 +3279,16 @@ class XvDropDownReceiver(
                 { "Channel $it (PTT $it)" },
                 c.radioSlot,
             ) { pick -> update { it.copy(radioSlot = pick) } }
+            v.findViewById<Switch>(R.id.xv_switch_radio_agc).apply {
+                setOnCheckedChangeListener(null)
+                isChecked = c.autoGain
+                setOnCheckedChangeListener { _, on -> if (!rendering) update { it.copy(autoGain = on) } }
+            }
+            v.findViewById<Switch>(R.id.xv_switch_radio_nr).apply {
+                setOnCheckedChangeListener(null)
+                isChecked = c.noiseReduction
+                setOnCheckedChangeListener { _, on -> if (!rendering) update { it.copy(noiseReduction = on) } }
+            }
             bind(
                 v.findViewById<Spinner>(R.id.xv_spinner_radio_rx_level),
                 RadioBridgeConfig.LEVEL_CHOICES_PCT,

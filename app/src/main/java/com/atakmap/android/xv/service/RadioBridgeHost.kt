@@ -34,14 +34,22 @@ class RadioBridgeHost(
 
     @Volatile private var txPct = TxConditioner.DEFAULT_LEVEL_PCT
 
-    /** Receive level and transmit drive; kept so a later start uses them too. */
+    @Volatile private var agc = true
+
+    @Volatile private var nr = true
+
+    /** Levels and audio processing; kept so a later start uses them too. */
     fun setLevels(
         rx: Int,
         tx: Int,
+        autoGain: Boolean,
+        noiseReduction: Boolean,
     ) {
         rxPct = RadioBridgeConfig.clampLevel(rx)
         txPct = RadioBridgeConfig.clampLevel(tx)
-        engine?.setLevels(rxPct, txPct)
+        agc = autoGain
+        nr = noiseReduction
+        engine?.setLevels(rxPct, txPct, agc, nr)
     }
 
     @Synchronized
@@ -75,7 +83,7 @@ class RadioBridgeHost(
                 txTimeoutMs = txTimeoutMs,
                 clock = { SystemClock.elapsedRealtime() },
             )
-        e.setLevels(rxPct, txPct)
+        e.setLevels(rxPct, txPct, agc, nr)
         cable = c
         engine = e
         running = true

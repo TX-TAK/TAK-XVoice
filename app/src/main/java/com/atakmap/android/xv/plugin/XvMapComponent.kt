@@ -3805,7 +3805,9 @@ class XvMapComponent : AbstractMapComponent() {
         // Only what the service acts on decides a (re)start: typing a label,
         // net name or call sign must not bounce the cable on every keystroke.
         val key = if (run) "run/$mode/$ms" else "stop"
-        client.setPersistent("radioBridgeLevels") { it.radioBridgeSetLevels(cfg.rxLevelPct, cfg.txLevelPct) }
+        client.setPersistent("radioBridgeLevels") {
+            it.radioBridgeSetLevels(cfg.rxLevelPct, cfg.txLevelPct, cfg.autoGain, cfg.noiseReduction)
+        }
         if (key == lastRadioServiceKey) return
         lastRadioServiceKey = key
         if (run) {
