@@ -6117,7 +6117,10 @@ class XvMapComponent : AbstractMapComponent() {
                 Log.w(TAG, "mesh onMumbleRxFrame threw", t)
                 true
             }
-        if (play) {
+        // Shared/linked channel duplicates and our own other session are
+        // relayed by the mesh bridge above but never played here.
+        val suppressed = mumbleTransport()?.isPlaybackSuppressed(slot, speakerSession) == true
+        if (play && !suppressed) {
             voice?.ifBound {
                 try {
                     it.onRxOpus(slot, opus, "mumble:$slot:$speakerSession")

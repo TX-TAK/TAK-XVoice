@@ -1520,6 +1520,29 @@ class MumbleTransport(
         }
     }
 
+    /**
+     * Whether a Mumble frame on [slotIdx] from [speakerSession] must not be
+     * played locally: channel 2's copy while channel 2 shares channel 1
+     * (same channel mid-swap / admin merge, or linked server-side), or
+     * audio from our own other session. Playback only — the frame still
+     * goes to the mesh bridge relay.
+     */
+    fun isPlaybackSuppressed(
+        slotIdx: Int,
+        speakerSession: Long,
+    ): Boolean {
+        val slot = slotFor(slotIdx) ?: return false
+        return isPlaybackSuppressed(slot, speakerSession)
+    }
+
+    private fun isPlaybackSuppressed(
+        slot: Slot,
+        speakerSession: Long,
+    ): Boolean =
+        ChannelSwap.shouldDropSecondaryRx(slot.idx, slot.joinedChannelId, primary.joinedChannelId) ||
+            (slot.idx == 1 && channelLinks.shareAudio(slot.joinedChannelId, primary.joinedChannelId)) ||
+            isSiblingSession(slot, speakerSession)
+
     private fun isSiblingSession(
         slot: Slot,
         speakerSession: Long,
@@ -2376,16 +2399,13 @@ class MumbleTransport(
             // to talkingPeers either, so the UI doesn't surface a
             // muted-channel speaker.
             if (slot.rxMutedForCall) return
-            // Both sessions briefly in one channel (mid-swap / half-swap):
-            // the server sends every frame to both identities. Keep the
-            // primary's copy only so talkers aren't heard twice.
-            if (ChannelSwap.shouldDropSecondaryRx(slot.idx, slot.joinedChannelId, primary.joinedChannelId)) return
-            // Same rule for server-linked channels: the link forwards every
-            // talker to both sessions, so channel 2's copy is a duplicate.
-            if (slot.idx == 1 && channelLinks.shareAudio(slot.joinedChannelId, primary.joinedChannelId)) return
-            // Never play our own other session back to us (a link or shared
-            // channel can deliver one slot's TX to the other slot).
-            if (isSiblingSession(slot, speakerSession)) return
+            // Duplicate / own-voice copies (shared or linked channels, our
+            // other session) are suppressed for PLAYBACK only. They are
+            // still forwarded below: the plugin hands every Mumble frame to
+            // the mesh bridge first, and channel 2's bridge must keep
+            // relaying channel 2's server audio (which a link fills with
+            // channel 1's talkers) to channel 2's mesh-only peers.
+            val playbackSuppressed = isPlaybackSuppressed(slot, speakerSession)
             // Forward path: if a service-side voice plant is wired up,
             // ship raw Opus across to it (decode + AudioTrack happen in
             // our APK's UID where they have the privileges to keep
@@ -2393,6 +2413,9 @@ class MumbleTransport(
             // decode + playback below.
             onIncomingOpus?.let { forward ->
                 forward(slot.idx, opusPayload, speakerSession, sequence)
+                // No talker / frame events for a suppressed copy, so the UI
+                // never shows a muted duplicate as a channel 2 speaker.
+                if (playbackSuppressed) return
                 transportListener?.onVoiceFrame(
                     VoiceFrame(
                         opusPayload = opusPayload,
@@ -2410,6 +2433,7 @@ class MumbleTransport(
             // Legacy in-plugin decode + playback path. Used when no
             // forward callback is configured (still useful for offline
             // tests that don't bind the service).
+            if (playbackSuppressed) return
             val pb = playback ?: return
             val factory = opusDecoderFactory ?: return
             val decoder = slot.decoders.computeIfAbsent(speakerSession) { factory() }
