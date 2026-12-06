@@ -31,6 +31,7 @@ import com.atakmap.android.xv.presence.XvChannel
 import com.atakmap.android.xv.presence.XvCotListener
 import com.atakmap.android.xv.presence.XvCotPublisher
 import com.atakmap.android.xv.presence.XvPresenceRegistry
+import com.atakmap.android.xv.radio.RadioBridgeConfig
 import com.atakmap.android.xv.transport.MumbleTransport
 import com.atakmap.android.xv.transport.TransportConfig
 import com.atakmap.android.xv.transport.TransportListener
@@ -3179,6 +3180,12 @@ class XvMapComponent : AbstractMapComponent() {
             }
 
             override fun meshVoiceEnabled(): Boolean = settings.persistedMeshVoiceEnabled()
+
+            override fun radioBridgeConfig(): RadioBridgeConfig = settings.persistedRadioBridge()
+
+            override fun setRadioBridgeConfig(cfg: RadioBridgeConfig) {
+                settings.persistRadioBridge(cfg)
+            }
 
             override fun setMeshVoiceEnabled(enabled: Boolean) {
                 Log.i(TAG, "Controller.setMeshVoiceEnabled($enabled)")

@@ -63,6 +63,11 @@
             android:id="@+id/xv_tab_mesh"
             style="@style/XV.Tab"
             android:text="Mesh" />
+
+        <Button
+            android:id="@+id/xv_tab_radio"
+            style="@style/XV.Tab"
+            android:text="Radio" />
     </LinearLayout>
 
     <ScrollView
@@ -948,6 +953,148 @@
                         style="@style/XV.CaptionBlock"
                         android:text="Erases every mesh channel key and setting from this device. Use if the device may be lost or compromised. Can't be undone." />
                 </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp" />
+            </LinearLayout>
+
+            <!-- ============================================================
+                 Radio: bridges an RF radio (USB audio cable) into a Mumble
+                 channel as its own background session (suffix B1). Only the
+                 phone wired to the radio uses this. The metadata below is
+                 published in the bridge's Mumble user comment so server
+                 tooling can tag and restrict it; XV does not enforce
+                 server-side permissions.
+                 ============================================================ -->
+            <LinearLayout
+                android:id="@+id/xv_section_radio"
+                style="@style/XV.Page"
+                android:visibility="gone">
+
+                <LinearLayout
+                    style="@style/XV.Card"
+                    android:layout_marginTop="0dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/xv_label_radio_bridge"
+                            style="@style/XV.Row.Label"
+                            android:labelFor="@+id/xv_switch_radio_bridge"
+                            android:text="Radio bridge"
+                            android:textStyle="bold" />
+
+                        <Switch
+                            android:id="@+id/xv_switch_radio_bridge"
+                            style="@style/XV.Switch" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/XV.Text.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Links a radio on a USB audio cable to a voice channel for people outside cellular coverage. Use on the one phone connected to the radio." />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/xv_settings_radio_status"
+                    style="@style/XV.Text.Status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="32dp"
+                    android:text="Radio bridge is off" />
+
+                <TextView
+                    android:id="@+id/xv_settings_radio_warning"
+                    style="@style/XV.CaptionBlock"
+                    android:textColor="@color/xv_text"
+                    android:visibility="gone" />
+
+                <TextView
+                    style="@style/XV.SectionHeader"
+                    android:layout_marginTop="16dp"
+                    android:text="Radio service" />
+
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_service"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Radio service" />
+                <TextView
+                    android:id="@+id/xv_label_radio_license"
+                    style="@style/XV.CaptionBlock"
+                    android:text="" />
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_class"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Radio classification" />
+
+                <TextView
+                    style="@style/XV.SectionHeader"
+                    android:layout_marginTop="16dp"
+                    android:text="Identification" />
+
+                <TextView
+                    android:id="@+id/xv_label_radio_station"
+                    style="@style/XV.CaptionBlock"
+                    android:text="" />
+                <EditText
+                    android:id="@+id/xv_edit_radio_station"
+                    style="@style/XV.Field"
+                    android:layout_width="match_parent"
+                    android:hint="Call sign or unit ID"
+                    android:inputType="text"
+                    android:maxLength="32" />
+
+                <TextView
+                    style="@style/XV.SectionHeader"
+                    android:layout_marginTop="16dp"
+                    android:text="Radio channel" />
+
+                <EditText
+                    android:id="@+id/xv_edit_radio_label"
+                    style="@style/XV.Field"
+                    android:layout_width="match_parent"
+                    android:hint="Frequency or channel (e.g. 146.520)"
+                    android:inputType="text"
+                    android:maxLength="32" />
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_tone"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="PL tone" />
+                <TextView
+                    style="@style/XV.CaptionBlock"
+                    android:text="Shown to operators and published with the bridge. XV does not set the radio; program the tone on the radio itself." />
+
+                <TextView
+                    style="@style/XV.SectionHeader"
+                    android:layout_marginTop="16dp"
+                    android:text="Voice channel and transmit" />
+
+                <EditText
+                    android:id="@+id/xv_edit_radio_channel"
+                    style="@style/XV.Field"
+                    android:layout_width="match_parent"
+                    android:hint="Voice channel name on the server"
+                    android:inputType="text"
+                    android:maxLength="32" />
+                <TextView
+                    style="@style/XV.CaptionBlock"
+                    android:text="Create this channel on the server. This phone locks its second voice slot to it while the bridge is on." />
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_tx"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Who may transmit" />
+                <TextView
+                    android:id="@+id/xv_label_radio_tx"
+                    style="@style/XV.CaptionBlock"
+                    android:text="" />
 
                 <View
                     android:layout_width="match_parent"
