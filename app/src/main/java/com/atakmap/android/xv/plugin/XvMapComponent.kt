@@ -6251,7 +6251,14 @@ class XvMapComponent : AbstractMapComponent() {
         // outcome persists both slots). Channel 2 follows
         // server-confirmed slot-1 moves (picker, admin move).
         val settled = !transientLanding && !swapInFlight
-        if (slot == 1 && SecondaryChannelPersistence.shouldPersistMove(name, !settled)) {
+        // Never save channel 2 onto channel 1's channel (an admin pulling
+        // both sessions together): at reconnect the VS1 != VS2 guard would
+        // refuse to start channel 2. Keep the last distinct channel 2 so
+        // its session comes back and stays steerable from the server.
+        if (slot == 1 &&
+            SecondaryChannelPersistence.shouldPersistMove(name, !settled) &&
+            SecondaryChannelPersistence.safeToPersistPair(joinedChannelsBySlot[0]?.name, name)
+        ) {
             lastSecondaryChannel = name
         }
         // Telecom call is NOT tied to channel membership —
@@ -6974,7 +6981,20 @@ class XvMapComponent : AbstractMapComponent() {
             channel2Live = mumbleTransport()?.secondaryConnected() == true || meshCarriesSlot1(),
             slot0Suppressed = selfSuppressedBySlot[0] == true,
             slot1Suppressed = selfSuppressedBySlot[1] == true,
+            channel2SharesChannel1 = channel2SharesChannel1(),
         )
+
+    // Channel 2 is channel 1's channel or linked to it — live (both
+    // sessions on it / linked) or saved (a persisted collision whose
+    // channel 2 session the VS1 != VS2 guard never starts).
+    private fun channel2SharesChannel1(): Boolean {
+        val transport = mumbleTransport() ?: return false
+        if (transport.slotsShareAudio()) return true
+        val sec = lastSecondaryChannel
+        return !sec.isNullOrBlank() &&
+            com.atakmap.android.xv.transport.AutoJoinPolicy
+                .sameChannel(sec, transport.joinedChannelName())
+    }
 
     // Channel 2 going live / dropping changes the PTT2 gate without any
     // channel event; the 1 Hz tick re-pushes it when it flips (not mid-swap,

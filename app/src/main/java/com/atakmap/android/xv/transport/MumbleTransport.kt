@@ -269,6 +269,14 @@ class MumbleTransport(
     @Volatile
     private var activeSecondaryName: String? = config.secondaryChannelName?.takeIf { it.isNotBlank() }
 
+    // Server-side channel links (fed by both sessions; same server, same
+    // tree). Linked channel 1 / channel 2 are treated like one channel:
+    // channel 2's RX copy is dropped and PTT2 goes out on channel 1.
+    private val channelLinks = ChannelLinkGraph()
+
+    @Volatile
+    private var lastSlotsShareAudio = false
+
     // Per-session cache of channel IDs we've been observed as
     // suppressed on. PermissionQuery only sees ACL bits, so a
     // direction=OUT channel where the operator has ACL Speak=true
@@ -1042,6 +1050,8 @@ class MumbleTransport(
                 deviceUid = config.deviceUid,
             )
         slot.session = s
+        // A fresh primary session re-sends the full link set on sync.
+        if (slot.isPrimary()) channelLinks.clear()
         s.connect()
     }
 
@@ -1510,6 +1520,41 @@ class MumbleTransport(
         }
     }
 
+    private fun isSiblingSession(
+        slot: Slot,
+        speakerSession: Long,
+    ): Boolean {
+        val other = if (slot.isPrimary()) secondary else primary
+        val id = other?.session?.ourSessionId() ?: 0
+        return id != 0 && speakerSession == id.toLong()
+    }
+
+    /**
+     * Whether channel 1 and channel 2 currently share audio (one channel,
+     * or linked). Exposed so the plugin can label channel 2.
+     */
+    fun slotsShareAudio(): Boolean {
+        val sec = secondary ?: return false
+        return channelLinks.shareAudio(primary.joinedChannelId, sec.joinedChannelId)
+    }
+
+    // Logs (and records in the field log) each transition into / out of
+    // shared audio, so a server-side link or move is visible after the fact.
+    private fun noteSlotsShareAudio(why: String) {
+        val now = slotsShareAudio()
+        if (now == lastSlotsShareAudio) return
+        lastSlotsShareAudio = now
+        val msg =
+            if (now) {
+                "channels 1 and 2 now share audio ($why) — channel 2 RX muted, PTT2 keys channel 1"
+            } else {
+                "channels 1 and 2 separate again ($why)"
+            }
+        Log.i(TAG, msg)
+        com.atakmap.android.xv.util.DiagnosticLogger
+            .event(tag = "XvChan", message = msg)
+    }
+
     private fun slotFor(idx: Int): Slot? =
         when (idx) {
             0 -> primary
@@ -1546,11 +1591,19 @@ class MumbleTransport(
         val route =
             SlotRouting.route(
                 requestedSlot = requested,
-                secondaryConfigured = !activeSecondaryName.isNullOrBlank(),
+                // A saved channel 2 that names channel 1's channel (an
+                // admin move persisted before a reconnect) never gets a
+                // session — the VS1 != VS2 guard refuses it — so it counts
+                // as "channel 2 off": PTT2 keys channel 1, not a dead drop.
+                secondaryConfigured =
+                !activeSecondaryName.isNullOrBlank() &&
+                    !AutoJoinPolicy.sameChannel(activeSecondaryName, primary.joinedChannelName()),
                 secondaryPresent = sec != null,
                 secondaryJoined = sec != null && sec.connected && sec.joinedChannelId >= 0,
+                // Same channel, or channels linked server-side: either way
+                // channel 1 carries PTT2.
                 sameChannelAsPrimary =
-                sec != null && primary.joinedChannelId >= 0 && sec.joinedChannelId == primary.joinedChannelId,
+                sec != null && channelLinks.shareAudio(primary.joinedChannelId, sec.joinedChannelId),
             )
         // Per-frame at audio rates: log only on route changes.
         if (requested > 0 && route != lastSlotRoute) {
@@ -1817,6 +1870,22 @@ class MumbleTransport(
             if (slot.isPrimary() && channel.hasName()) {
                 fireChannelByNameMatch(channel.channelId, channel.name)
             }
+            if (channel.hasChannelId() &&
+                (channel.linksCount + channel.linksAddCount + channel.linksRemoveCount) > 0
+            ) {
+                channelLinks.apply(
+                    channelId = channel.channelId,
+                    links = channel.linksList,
+                    linksAdd = channel.linksAddList,
+                    linksRemove = channel.linksRemoveList,
+                )
+                Log.i(
+                    TAG,
+                    "[$tag] channel ${channel.channelId} links=${channel.linksList} " +
+                        "+${channel.linksAddList} -${channel.linksRemoveList}",
+                )
+                noteSlotsShareAudio("link change")
+            }
         }
 
         override fun onChannelRemove(channelId: Int) {
@@ -1829,6 +1898,8 @@ class MumbleTransport(
                 Log.i(TAG, "[$tag] preCallChannelId $channelId removed server-side — clearing rejoin target")
                 slot.preCallChannelId = -1
             }
+            channelLinks.remove(channelId)
+            noteSlotsShareAudio("channel removed")
         }
 
         override fun onUser(user: MumbleProto.UserState) {
@@ -1938,6 +2009,7 @@ class MumbleTransport(
                 val prev = slot.joinedChannelId
                 slot.joinedChannelId = user.channelId
                 Log.i(TAG, "[$tag] *** WE MOVED: channel $prev → ${user.channelId} ***")
+                noteSlotsShareAudio("slot ${slot.idx} moved")
                 if (prev != user.channelId) {
                     val name = AutoJoinPolicy.displayName(user.channelId, s?.channelNameById(user.channelId))
                     // L1: byAdmin if the move didn't come from a
@@ -2308,6 +2380,12 @@ class MumbleTransport(
             // the server sends every frame to both identities. Keep the
             // primary's copy only so talkers aren't heard twice.
             if (ChannelSwap.shouldDropSecondaryRx(slot.idx, slot.joinedChannelId, primary.joinedChannelId)) return
+            // Same rule for server-linked channels: the link forwards every
+            // talker to both sessions, so channel 2's copy is a duplicate.
+            if (slot.idx == 1 && channelLinks.shareAudio(slot.joinedChannelId, primary.joinedChannelId)) return
+            // Never play our own other session back to us (a link or shared
+            // channel can deliver one slot's TX to the other slot).
+            if (isSiblingSession(slot, speakerSession)) return
             // Forward path: if a service-side voice plant is wired up,
             // ship raw Opus across to it (decode + AudioTrack happen in
             // our APK's UID where they have the privileges to keep

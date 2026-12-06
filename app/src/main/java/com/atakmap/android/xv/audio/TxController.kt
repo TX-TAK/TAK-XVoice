@@ -1037,6 +1037,10 @@ class TxController(
         }
     }
 
+    /** The slot of the burst in flight (any non-IDLE state), or null. */
+    @Synchronized
+    fun burstSlot(): Int? = if (state == State.IDLE) null else activeSlot
+
     @Synchronized
     fun stop() {
         if (state == State.IDLE) return
