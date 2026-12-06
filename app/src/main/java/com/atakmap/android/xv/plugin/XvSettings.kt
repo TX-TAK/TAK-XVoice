@@ -570,6 +570,7 @@ class XvSettings(
             txMode = TxMode.fromWire(p.getString(PREF_RB_TX, null)) ?: service.defaultTx,
             radioChannel = p.getString(PREF_RB_RADIO_CHANNEL, "") ?: "",
             iface = RadioInterfaceKind.fromWire(p.getString(PREF_RB_IFACE, null)) ?: RadioInterfaceKind.USB_CABLE,
+            txTimeoutSec = RadioBridgeConfig.clampTimeout(p.getInt(PREF_RB_TIMEOUT, 60)),
         )
     }
 
@@ -585,6 +586,7 @@ class XvSettings(
             ?.putString(PREF_RB_TX, cfg.txMode.wire)
             ?.putString(PREF_RB_RADIO_CHANNEL, cfg.radioChannel.trim())
             ?.putString(PREF_RB_IFACE, cfg.iface.wire)
+            ?.putInt(PREF_RB_TIMEOUT, cfg.txTimeoutSec)
             ?.apply()
     }
 
@@ -616,6 +618,7 @@ class XvSettings(
         private const val PREF_RB_TX = "radio_bridge_tx_mode"
         private const val PREF_RB_RADIO_CHANNEL = "radio_bridge_radio_channel"
         private const val PREF_RB_IFACE = "radio_bridge_iface"
+        private const val PREF_RB_TIMEOUT = "radio_bridge_tx_timeout_sec"
 
         // v2 supersedes the dev-only v1 flag, which preserved explicit PREFERRED.
         private const val PREF_MESH_POLICY_MIGRATED = "xv_mesh_policy_enforced_v2"

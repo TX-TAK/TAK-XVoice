@@ -1091,6 +1091,16 @@
                     android:id="@+id/xv_spinner_radio_tx"
                     style="@style/XV.Spinner"
                     android:contentDescription="Who may transmit" />
+
+                <TextView
+                    style="@style/XV.CaptionBlock"
+                    android:layout_marginTop="8dp"
+                    android:text="Longest single transmission over the air. Radio talk runs longer than voice chat, so this is generous; the bridge cuts a stuck transmission off at this limit." />
+
+                <Spinner
+                    android:id="@+id/xv_spinner_radio_timeout"
+                    style="@style/XV.Spinner"
+                    android:contentDescription="Transmit time limit" />
                 <TextView
                     android:id="@+id/xv_label_radio_tx"
                     style="@style/XV.CaptionBlock"

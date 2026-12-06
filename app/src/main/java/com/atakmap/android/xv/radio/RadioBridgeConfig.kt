@@ -18,7 +18,12 @@ data class RadioBridgeConfig(
     /** The Mumble channel the bridge joins; created by the server operator. */
     val radioChannel: String = "",
     val iface: RadioInterfaceKind = RadioInterfaceKind.USB_CABLE,
+    /** Longest single transmission over RF before the bridge cuts it off. */
+    val txTimeoutSec: Int = DEFAULT_TX_TIMEOUT_SEC,
 ) {
+    /** Keyer limit in milliseconds, clamped to the supported range. */
+    fun txTimeoutMs(): Long = clampTimeout(txTimeoutSec) * 1000L
+
     /** The metadata published for this configuration. */
     fun meta(): BridgeMeta =
         BridgeMeta(
@@ -40,4 +45,15 @@ data class RadioBridgeConfig(
             meta().missingStationId -> "Enter your ${service.stationIdLabel.lowercase()}"
             else -> null
         }
+
+    companion object {
+        const val DEFAULT_TX_TIMEOUT_SEC = 60
+        const val MIN_TX_TIMEOUT_SEC = 30
+        const val MAX_TX_TIMEOUT_SEC = 180
+
+        fun clampTimeout(sec: Int): Int = sec.coerceIn(MIN_TX_TIMEOUT_SEC, MAX_TX_TIMEOUT_SEC)
+
+        /** Choices offered to the operator. */
+        val TX_TIMEOUT_CHOICES_SEC = listOf(30, 60, 90, 120, 180)
+    }
 }

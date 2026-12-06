@@ -3261,6 +3261,12 @@ class XvDropDownReceiver(
                 update { it.copy(txMode = pick) }
                 render()
             }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_timeout),
+                RadioBridgeConfig.TX_TIMEOUT_CHOICES_SEC,
+                { "$it s" + if (it == RadioBridgeConfig.DEFAULT_TX_TIMEOUT_SEC) " (default)" else "" },
+                c.txTimeoutSec,
+            ) { pick -> update { it.copy(txTimeoutSec = pick) } }
             v.findViewById<TextView>(R.id.xv_label_radio_license).text =
                 "License: " + c.service.license.label + " · " + c.service.stationIdLabel + " " +
                 if (c.service.needsStationId) "required" else "optional"

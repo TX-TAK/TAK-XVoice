@@ -34,6 +34,8 @@ class XvSettingsRadioBridgeTest {
         assertEquals("B1", c.bridgeId)
         assertEquals(RadioService.P97, c.service)
         assertEquals("", c.stationId)
+        assertEquals(60, c.txTimeoutSec)
+        assertEquals(60_000L, c.txTimeoutMs())
     }
 
     @Test
@@ -48,6 +50,7 @@ class XvSettingsRadioBridgeTest {
             tone = ToneSpec.Ctcss(110.9),
             txMode = TxMode.CONTROL_OPERATOR,
             radioChannel = "Support-Radio",
+            txTimeoutSec = 90,
         )
         settings.persistRadioBridge(cfg)
         assertEquals(cfg, settings.persistedRadioBridge())
@@ -57,6 +60,13 @@ class XvSettingsRadioBridgeTest {
     fun `a classifier that does not belong to the service is reset on read`() {
         settings.persistRadioBridge(RadioBridgeConfig(service = RadioService.P97, radioClass = RadioClass.MARINE))
         assertEquals(RadioClass.AMATEUR, settings.persistedRadioBridge().radioClass)
+    }
+
+    @Test
+    fun `timeout is clamped to the supported range on read and use`() {
+        settings.persistRadioBridge(RadioBridgeConfig(txTimeoutSec = 5))
+        assertEquals(30, settings.persistedRadioBridge().txTimeoutSec)
+        assertEquals(180_000L, RadioBridgeConfig(txTimeoutSec = 9999).txTimeoutMs())
     }
 
     @Test
