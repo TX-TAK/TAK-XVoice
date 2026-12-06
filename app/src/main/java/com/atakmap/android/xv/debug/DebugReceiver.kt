@@ -27,6 +27,10 @@ import android.util.Log
 //     Imports a comms-plan carrier: persists each channel's config,
 //     installs any pre-shared keys into the mesh key registries, and
 //     lands on the plan's first channel when none is selected yet.
+//   RADIO_BRIDGE [--es enabled true|false] [--es service P97] [--es station "<call sign or unit ID>"]
+//                [--es channel "<voice channel>"] [--es label "<freq/channel>"] [--es tx off|ctl|members]
+//     Radio bridge test hook: overrides only the fields given on top of the
+//     saved config and applies it (starts/stops the service-side bridge).
 //   AUDIO_STATE
 //   AINA_LIST_BONDED
 //     Logs all paired Bluetooth devices (name + MAC + type) so the user
@@ -117,6 +121,18 @@ class DebugReceiver : BroadcastReceiver() {
             ACTION_STOP_MULTICAST -> {
                 Log.i(TAG, "STOP_MULTICAST")
                 handler.stopMulticast()
+            }
+
+            ACTION_RADIO_BRIDGE -> {
+                Log.i(TAG, "RADIO_BRIDGE")
+                handler.setRadioBridge(
+                    enabled = intent.getStringExtra("enabled")?.lowercase()?.let { it in setOf("true", "1", "on", "yes") },
+                    service = intent.getStringExtra("service"),
+                    station = intent.getStringExtra("station"),
+                    channel = intent.getStringExtra("channel"),
+                    label = intent.getStringExtra("label"),
+                    tx = intent.getStringExtra("tx"),
+                )
             }
 
             ACTION_MESH_VOICE -> {
@@ -305,6 +321,16 @@ class DebugReceiver : BroadcastReceiver() {
         // settings switch). Legs reconcile on the manager's next tick.
         fun setMeshVoiceEnabled(enabled: Boolean)
 
+        // Radio bridge test hook: override only the non-null fields.
+        fun setRadioBridge(
+            enabled: Boolean?,
+            service: String?,
+            station: String?,
+            channel: String?,
+            label: String?,
+            tx: String?,
+        )
+
         // Log mesh-voice state: enabled, legs + endpoints, failover
         // TX state, bridge role, discovered channels.
         fun dumpMeshStatus()
@@ -402,6 +428,7 @@ class DebugReceiver : BroadcastReceiver() {
         const val ACTION_START_MULTICAST = "com.atakmap.android.xv.debug.START_MULTICAST"
         const val ACTION_STOP_MULTICAST = "com.atakmap.android.xv.debug.STOP_MULTICAST"
         const val ACTION_MESH_VOICE = "com.atakmap.android.xv.debug.MESH_VOICE"
+        const val ACTION_RADIO_BRIDGE = "com.atakmap.android.xv.debug.RADIO_BRIDGE"
         const val ACTION_MESH_STATUS = "com.atakmap.android.xv.debug.MESH_STATUS"
         const val ACTION_PTT_INPUT_ISSUE = "com.atakmap.android.xv.debug.PTT_INPUT_ISSUE"
         const val ACTION_MESH_PLAN_EXPORT = "com.atakmap.android.xv.debug.MESH_PLAN_EXPORT"
