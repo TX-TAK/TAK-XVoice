@@ -823,6 +823,12 @@ class XvMapComponent : AbstractMapComponent() {
     private var presenceRegistry: XvPresenceRegistry? = null
     private var presencePublisher: XvCotPublisher? = null
     private var presenceListener: XvCotListener? = null
+    private var radioCotPublisher: com.atakmap.android.xv.presence.XvRadioCotPublisher? = null
+
+    // Live state of the radio bridge link. Starts at NO_RADIO; the bridge
+    // controller (USB audio cable) updates it as it comes up.
+    @Volatile
+    private var radioLink: com.atakmap.android.xv.radio.BridgeLink = com.atakmap.android.xv.radio.BridgeLink.NO_RADIO
     private var bridgeCotPublisher: com.atakmap.android.xv.presence.XvBridgeCotPublisher? = null
 
     override fun onCreate(
@@ -1873,6 +1879,8 @@ class XvMapComponent : AbstractMapComponent() {
         stopMeshVoice()
         presenceListener?.stop()
         presenceListener = null
+        radioCotPublisher?.stop()
+        radioCotPublisher = null
         presencePublisher?.stop()
         presencePublisher = null
         presenceRegistry?.clear()
@@ -3186,10 +3194,13 @@ class XvMapComponent : AbstractMapComponent() {
 
             override fun radioBridgeConfig(): RadioBridgeConfig = settings.persistedRadioBridge()
 
+            override fun radioBridgeLink(): com.atakmap.android.xv.radio.BridgeLink = radioLink
+
             override fun setRadioBridgeConfig(cfg: RadioBridgeConfig) {
                 val before = radioSlotLock()
                 settings.persistRadioBridge(cfg)
                 applyRadioSlotLock(before)
+                radioCotPublisher?.setStatus(currentRadioCotStatus())
             }
 
             override fun setMeshVoiceEnabled(enabled: Boolean) {
@@ -3620,6 +3631,12 @@ class XvMapComponent : AbstractMapComponent() {
             )
         listener.start()
         presenceListener = listener
+        radioCotPublisher?.stop()
+        radioCotPublisher =
+            com.atakmap.android.xv.presence.XvRadioCotPublisher(deviceUid).also {
+                it.start()
+                it.setStatus(currentRadioCotStatus())
+            }
 
         Log.i(TAG, "presence layer started: uid=$deviceUid server=$server certFp=${certFp?.take(16)}…")
     }
@@ -3725,6 +3742,14 @@ class XvMapComponent : AbstractMapComponent() {
         } catch (_: Throwable) {
             null
         }
+
+    // What this phone tells the team about its radio bridge; null = nothing
+    // to publish (off, or not configured well enough to be a real bridge).
+    private fun currentRadioCotStatus(): com.atakmap.android.xv.radio.RadioCotStatus? {
+        val cfg = settings.persistedRadioBridge()
+        if (!cfg.enabled || cfg.blocker() != null) return null
+        return com.atakmap.android.xv.radio.RadioCotStatus(cfg.meta(), radioLink)
+    }
 
     private fun startBridgeCotPublisher(deviceUid: String) {
         val pub = com.atakmap.android.xv.presence.XvBridgeCotPublisher(deviceUid)
