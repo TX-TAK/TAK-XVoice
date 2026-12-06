@@ -3799,15 +3799,24 @@ class XvMapComponent : AbstractMapComponent() {
     private fun applyRadioBridgeService() {
         val cfg = settings.persistedRadioBridge()
         val client = voiceClient ?: return
-        if (cfg.enabled && cfg.blocker() == null) {
-            val mode = cfg.meta().effectiveTx.wire
-            val ms = cfg.txTimeoutMs().toInt()
+        val run = cfg.enabled && cfg.blocker() == null
+        val mode = cfg.meta().effectiveTx.wire
+        val ms = cfg.txTimeoutMs().toInt()
+        // Only what the service acts on decides a (re)start: typing a label,
+        // net name or call sign must not bounce the cable on every keystroke.
+        val key = if (run) "run/$mode/$ms" else "stop"
+        if (key == lastRadioServiceKey) return
+        lastRadioServiceKey = key
+        if (run) {
             client.setPersistent("radioBridge") { it.radioBridgeStart(mode, ms) }
         } else {
             client.setPersistent("radioBridge") { it.radioBridgeStop() }
             radioLink = com.atakmap.android.xv.radio.BridgeLink.NO_RADIO
         }
     }
+
+    @Volatile
+    private var lastRadioServiceKey: String? = null
 
     private fun currentRadioCotStatus(): com.atakmap.android.xv.radio.RadioCotStatus? {
         val cfg = settings.persistedRadioBridge()
