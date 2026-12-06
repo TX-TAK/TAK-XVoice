@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BTECH APRS-K1 Pro: AB13X USB Audio, VID 0x0020 PID 0x1610 -->
+    <usb-device vendor-id="32" product-id="5648" />
+</resources>
