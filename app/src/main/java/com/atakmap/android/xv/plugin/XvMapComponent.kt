@@ -6823,6 +6823,7 @@ class XvMapComponent : AbstractMapComponent() {
             viaSwap = p.viaSwap
         }
         settings.persistRadioDisplaced(displaced)
+        Log.i(TAG, "radio pin: slot pref=${after.radioSlot} now=$start -> $slots swap=$viaSwap")
         if (slots == start) return
         if (viaSwap && mumbleTransport() != null) {
             swapChannelsInternal()
