@@ -253,20 +253,21 @@ the bridge only ever hears what the server delivers to its channel.
 - Root-level Move permission only for admins; the bridge account itself must
   not be able to move other users.
 
-**The app fails closed.** `BridgeContainment` closes both directions whenever
-the bridge cannot prove it is contained:
+**The app stays out of the way.** `BridgeContainment` only makes sure the
+bridge never relays while it is somewhere it should not be:
 
 - The bridge session must be in the configured radio channel, compared by
   server channel ID, never by name. If it is moved out (admin move, server
-  event), RF audio stops going to the channel it landed in and that channel's
-  audio stops keying the radio. It tries to rejoin a few times, then stays out
-  and tells the operator rather than fighting an admin.
-- The radio channel must be resolved on the server and have no links; an
-  unknown state is a closed state.
+  event), both directions go quiet and it rejoins on its own; no operator
+  action, no lockout.
+- An unresolved radio channel or a lost connection is also quiet.
 - Only ordinary channel talk (voice target 0) can key the radio: whispers and
   shouts addressed to the bridge are ignored.
 - Slot 2 on the bridge phone is locked to the radio channel, so the operator
   hears the radio net locally and nothing can quietly retarget it.
+
+Channel links and similar audience widening are prevented by the server
+configuration above, not policed by the app.
 
 Control-operator rules (who may key) are layered on top of this and never
 replace the server ACL.

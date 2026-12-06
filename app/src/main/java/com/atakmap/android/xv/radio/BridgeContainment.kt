@@ -1,29 +1,23 @@
 package com.atakmap.android.xv.radio
 
 /**
- * Fail-closed containment for the bridge. The server decides WHO may enter
- * and speak in the radio channel (ACLs); this decides when the bridge itself
- * must go quiet because something moved it or widened its audience, so that
- * RF audio never reaches the wrong listeners and the wrong speakers never
- * reach the transmitter.
+ * Keeps the bridge honest about where it is. The server decides WHO may be in
+ * the radio channel (ACLs); this only makes sure the bridge never relays while
+ * it is somewhere else: if it gets moved, both directions go quiet until it is
+ * back, and it puts itself back without any operator action.
  *
- * Everything is keyed on channel IDs, never names (a rename or a lookalike
- * channel must not satisfy the check), and an unknown state is a closed
- * state. The user-comment tag on the bridge session is self-asserted and is
- * never an input here.
+ * Channels are compared by server ID, never by name, and an unknown state is
+ * a quiet state. The self-asserted comment tag is never an input.
  */
 object BridgeContainment {
     enum class Verdict(val message: String?) {
         OK(null),
 
-        /** Radio channel has not been resolved on the server (missing, or not yet synced). */
+        /** Radio channel not found on the server (missing, or not synced yet). */
         UNRESOLVED("Radio channel not found on the server"),
 
-        /** The bridge session is not in the radio channel (moved by an admin, or never arrived). */
-        WRONG_CHANNEL("Bridge was moved out of the radio channel"),
-
-        /** The radio channel is linked to others, which would carry RF audio beyond it. */
-        LINKED("Radio channel is linked to other channels; unlink it on the server"),
+        /** The bridge session is not in the radio channel (moved, or still arriving). */
+        WRONG_CHANNEL("Bridge is out of the radio channel"),
 
         /** Not connected to the server. */
         OFFLINE("Not connected to the server"),
@@ -35,8 +29,6 @@ object BridgeContainment {
         val radioChannelId: Int?,
         /** Server channel ID the bridge session is currently in, or null if unknown. */
         val bridgeChannelId: Int?,
-        /** Channel IDs linked to the radio channel by the server (excluding itself). */
-        val linkedChannelIds: Set<Int>,
     )
 
     fun verdict(s: State): Verdict =
@@ -44,35 +36,30 @@ object BridgeContainment {
             !s.connected -> Verdict.OFFLINE
             s.radioChannelId == null -> Verdict.UNRESOLVED
             s.bridgeChannelId != s.radioChannelId -> Verdict.WRONG_CHANNEL
-            s.linkedChannelIds.isNotEmpty() -> Verdict.LINKED
             else -> Verdict.OK
         }
 
-    /** RF audio may be sent into the channel only when contained. */
+    /** RF audio may go into the channel only while the bridge is in it. */
     fun allowRadioToChannel(v: Verdict): Boolean = v == Verdict.OK
 
-    /** Channel audio may key the radio only when contained AND it is ordinary channel talk (voice target 0), never a whisper or shout. */
+    /** Channel audio may key the radio only while in place, and only ordinary channel talk (voice target 0), never a whisper or shout. */
     fun allowChannelToRadio(
         v: Verdict,
         voiceTarget: Int,
     ): Boolean = v == Verdict.OK && voiceTarget == 0
 
-    /** Whether to try rejoining the radio channel; limited so an admin's deliberate move is not fought forever. */
-    class Rejoin(private val maxAttempts: Int = 3) {
-        private var attempts = 0
+    /** Rejoins the radio channel whenever the bridge is out of it, at most once per [minIntervalMs]. */
+    class Rejoin(private val minIntervalMs: Long = 2_000) {
+        private var lastMs = Long.MIN_VALUE
 
-        fun shouldRejoin(v: Verdict): Boolean {
-            if (v == Verdict.OK) {
-                attempts = 0
-                return false
-            }
+        fun shouldRejoin(
+            v: Verdict,
+            nowMs: Long,
+        ): Boolean {
             if (v != Verdict.WRONG_CHANNEL) return false
-            if (attempts >= maxAttempts) return false
-            attempts++
+            if (lastMs != Long.MIN_VALUE && nowMs - lastMs < minIntervalMs) return false
+            lastMs = nowMs
             return true
         }
-
-        /** True once the bridge has given up: stays quiet and tells the operator. */
-        fun lockedOut(v: Verdict): Boolean = v == Verdict.WRONG_CHANNEL && attempts >= maxAttempts
     }
 }
