@@ -290,7 +290,7 @@ The attached radio is assumed to be type-certified for its service.
 | `P95D` | CB | Receive only | Same caution. |
 | `P87` | Aviation | Receive only | Listening only. |
 
-Transmit modes: **Receive only** and **Anyone authorized on the channel**
+Transmit modes: **Receive only** and **Authorized channel users**
 (the server's permissions decide who may speak). A "control operator only"
 mode was dropped: the engine could not tell the operator from anyone else, and
 the radio can be driven remotely from another device anyway. Services whose

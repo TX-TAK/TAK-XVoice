@@ -6,7 +6,7 @@ enum class TxMode(val wire: String, val label: String) {
     OFF("off", "Receive only"),
 
     /** Any channel member the server lets speak is relayed to RF; the server's ACLs decide who. */
-    MEMBERS("members", "Anyone authorized on the channel"),
+    MEMBERS("members", "Authorized channel users"),
     ;
 
     /** The stricter of this and [limit]. */
