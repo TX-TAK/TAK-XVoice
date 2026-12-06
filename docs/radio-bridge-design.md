@@ -230,6 +230,47 @@ path.
 - The bridge also enforces its own configured mode (receive only, control
   operator only, authorized members) regardless of server permissions.
 
+## 8a. Access control and containment
+
+Keying an RF transmitter is a regulated act, and the radio channel's audio is
+broadcast over the air. So two things must hold: only authorised people can
+put audio into the radio channel, and the bridge can never be talked into
+serving a different audience than the one intended. The split:
+
+**The server decides who.** XV does not and cannot enforce who may speak:
+the bridge only ever hears what the server delivers to its channel.
+
+- Radio channel ACL: deny Enter, Speak, Whisper and Listen to everyone; grant
+  them to an authorised group (operations / ham-licensed operators) and to the
+  bridge account. Leave Move and Link-channel to administrators only.
+- The bridge connects as its own account (suffix `B1`); put it in the group
+  above. Tag-based rules may key off the `xv-bridge/1` comment for display and
+  discovery, but **never for authorisation**: the comment is self-asserted by
+  any client.
+- No channel links on the radio channel (a link would carry RF audio, and
+  channel audio toward the radio, beyond its ACL). Deny Whisper on the root so
+  nobody can whisper into it from outside.
+- Root-level Move permission only for admins; the bridge account itself must
+  not be able to move other users.
+
+**The app fails closed.** `BridgeContainment` closes both directions whenever
+the bridge cannot prove it is contained:
+
+- The bridge session must be in the configured radio channel, compared by
+  server channel ID, never by name. If it is moved out (admin move, server
+  event), RF audio stops going to the channel it landed in and that channel's
+  audio stops keying the radio. It tries to rejoin a few times, then stays out
+  and tells the operator rather than fighting an admin.
+- The radio channel must be resolved on the server and have no links; an
+  unknown state is a closed state.
+- Only ordinary channel talk (voice target 0) can key the radio: whispers and
+  shouts addressed to the bridge are ignored.
+- Slot 2 on the bridge phone is locked to the radio channel, so the operator
+  hears the radio net locally and nothing can quietly retarget it.
+
+Control-operator rules (who may key) are layered on top of this and never
+replace the server ACL.
+
 ## 9. Radio services and defaults
 
 Service codes are the FCC 47 CFR part (with subpart where one part covers
