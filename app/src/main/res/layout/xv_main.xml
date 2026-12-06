@@ -418,5 +418,22 @@
         android:textColor="@color/xv_net"
         android:textSize="11sp"
         android:visibility="gone" />
+
+    <!-- Radio-bridge status. GONE unless the bridge is enabled on this
+         phone: chip (B1 · Ready) then service / class / channel / PL. -->
+    <TextView
+        android:id="@+id/xv_radio_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:gravity="center_vertical"
+        android:maxLines="3"
+        android:paddingStart="2dp"
+        android:text="RADIO"
+        android:textColor="@color/xv_text_dim"
+        android:textSize="11sp"
+        android:visibility="gone" />
 </LinearLayout>
 </ScrollView>

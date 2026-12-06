@@ -1204,6 +1204,27 @@ class XvDropDownReceiver(
         }
     }
 
+    // Radio-bridge line: hidden unless the bridge is enabled here. Severity
+    // maps to the brand semantics (OK green, active honey, warn red).
+    private fun renderRadioStatus(v: View) {
+        val tv = v.findViewById<TextView>(R.id.xv_radio_status) ?: return
+        val st = RadioBridgeStatus.compute(controller.radioBridgeConfig(), controller.radioBridgeLink(), usbAudioRoutingDisabled())
+        if (!st.visible) {
+            tv.visibility = View.GONE
+            return
+        }
+        val color =
+            when (st.severity) {
+                RadioBridgeStatus.Severity.OK -> R.color.xv_ok
+                RadioBridgeStatus.Severity.ACTIVE -> R.color.xv_accent
+                RadioBridgeStatus.Severity.WARN -> R.color.xv_warn
+                RadioBridgeStatus.Severity.NEUTRAL -> R.color.xv_text_dim
+            }
+        tv.visibility = View.VISIBLE
+        tv.text = st.chip + "\n" + (st.warning ?: st.detail)
+        tv.setTextColor(pluginContext.resources.getColor(color, null))
+    }
+
     private fun refreshMain() {
         val v = mainView ?: return
         // In-call escape bar — surfaces above everything else when a
@@ -1269,6 +1290,8 @@ class XvDropDownReceiver(
             meshStatusView.setTypeface(null, if (mesh.cleartext) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             meshStatusView.setOnLongClickListener(null)
         }
+
+        renderRadioStatus(v)
 
         // Channel rows. One row per slot: hex badge · name + who's
         // talking · PTT. Slot 0 always renders (channel 1 is never
