@@ -50,6 +50,7 @@ typedef struct {
     volatile int running;
     volatile int done;
     volatile int dead;
+    int users; /* JNI calls in flight; guarded by g_engines_mu */
     pthread_t th;
     pthread_mutex_t mu;
     pthread_cond_t cv;
@@ -58,6 +59,48 @@ typedef struct {
     struct usbdevfs_urb *inUrbs[NURBS];
     long long outUrbsDone, inUrbsDone, urbErrors, pktErrors, rxOverflow, txPadSamples;
 } engine_t;
+
+/* Handles are small table indices, not pointers: Android's tagged pointers can have the sign bit set. */
+#define MAX_ENGINES 8
+static engine_t *g_engines[MAX_ENGINES];
+static pthread_mutex_t g_engines_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static pthread_cond_t g_engines_cv = PTHREAD_COND_INITIALIZER;
+
+/* Looks the engine up and pins it so close cannot free it mid-call. */
+static engine_t *acquire_engine(jlong h) {
+    if (h < 1 || h > MAX_ENGINES) return NULL;
+    pthread_mutex_lock(&g_engines_mu);
+    engine_t *e = g_engines[h - 1];
+    if (e) e->users++;
+    pthread_mutex_unlock(&g_engines_mu);
+    return e;
+}
+
+static void release_engine(engine_t *e) {
+    pthread_mutex_lock(&g_engines_mu);
+    e->users--;
+    pthread_cond_broadcast(&g_engines_cv);
+    pthread_mutex_unlock(&g_engines_mu);
+}
+
+/* Returns a handle (1..MAX_ENGINES) or 0 when the table is full. */
+static jlong register_engine(engine_t *e) {
+    jlong h = 0;
+    pthread_mutex_lock(&g_engines_mu);
+    for (int i = 0; i < MAX_ENGINES; i++) {
+        if (!g_engines[i]) { g_engines[i] = e; h = i + 1; break; }
+    }
+    pthread_mutex_unlock(&g_engines_mu);
+    return h;
+}
+
+static void unregister_engine(jlong h) {
+    if (h < 1 || h > MAX_ENGINES) return;
+    pthread_mutex_lock(&g_engines_mu);
+    g_engines[h - 1] = NULL;
+    pthread_mutex_unlock(&g_engines_mu);
+}
 
 static void ring_init(ring_t *r) {
     r->buf = calloc(RING_SAMPLES, sizeof(short));
@@ -265,23 +308,26 @@ Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeOpen(JNIEnv *env, jclass claz
         e->inUrbs[i] = urb_alloc(inEp, inMaxPkt);
         if (!e->outUrbs[i] || !e->inUrbs[i]) { free_engine(e); return -ENOMEM; }
     }
+    jlong h = register_engine(e);
+    if (h == 0) { free_engine(e); return -EMFILE; }
     e->running = 1;
-    if (pthread_create(&e->th, NULL, io_thread, e) != 0) { free_engine(e); return -EAGAIN; }
-    return (jlong) (intptr_t) e;
+    if (pthread_create(&e->th, NULL, io_thread, e) != 0) { unregister_engine(h); free_engine(e); return -EAGAIN; }
+    return h;
 }
 
 /* Non-blocking: queues up to n mono samples, returns how many were accepted. */
 JNIEXPORT jint JNICALL
 Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeWrite(JNIEnv *env, jclass clazz, jlong h,
                                                          jshortArray pcm, jint off, jint n) {
-    engine_t *e = (engine_t *) (intptr_t) h;
+    engine_t *e = acquire_engine(h);
     if (!e) return -EINVAL;
-    if (e->dead) return -ENODEV;
+    if (e->dead) { release_engine(e); return -ENODEV; }
     jshort *src = (*env)->GetShortArrayElements(env, pcm, NULL);
     pthread_mutex_lock(&e->mu);
     int took = ring_push_nodrop(&e->tx, src + off, n);
     pthread_mutex_unlock(&e->mu);
     (*env)->ReleaseShortArrayElements(env, pcm, src, JNI_ABORT);
+    release_engine(e);
     return took;
 }
 
@@ -289,8 +335,8 @@ Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeWrite(JNIEnv *env, jclass cla
 JNIEXPORT jint JNICALL
 Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeRead(JNIEnv *env, jclass clazz, jlong h,
                                                         jshortArray out, jint max, jint timeoutMs) {
-    engine_t *e = (engine_t *) (intptr_t) h;
-    if (!e) return -EINVAL;
+    engine_t *e = acquire_engine(h);
+    if (!e) return -ENODEV;
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_sec += timeoutMs / 1000;
@@ -306,6 +352,7 @@ Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeRead(JNIEnv *env, jclass claz
     if (e->rx.count > 0) n = ring_pop(&e->rx, tmp, max);
     int dead = e->dead && n == 0;
     pthread_mutex_unlock(&e->mu);
+    release_engine(e);
     if (dead) return -ENODEV;
     if (n > 0) (*env)->SetShortArrayRegion(env, out, 0, n, tmp);
     return n;
@@ -314,30 +361,42 @@ Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeRead(JNIEnv *env, jclass claz
 /* Samples waiting to be played. */
 JNIEXPORT jint JNICALL
 Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeTxBuffered(JNIEnv *env, jclass clazz, jlong h) {
-    engine_t *e = (engine_t *) (intptr_t) h;
+    engine_t *e = acquire_engine(h);
     if (!e) return 0;
     pthread_mutex_lock(&e->mu);
     int n = e->tx.count;
     pthread_mutex_unlock(&e->mu);
+    release_engine(e);
     return n;
 }
 
 /* out: [outUrbs, inUrbs, urbErrors, packetErrors, rxOverflowSamples, txPadSamples, dead] */
 JNIEXPORT void JNICALL
 Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeStats(JNIEnv *env, jclass clazz, jlong h, jlongArray out) {
-    engine_t *e = (engine_t *) (intptr_t) h;
-    if (!e || (*env)->GetArrayLength(env, out) < 7) return;
-    jlong v[7] = {e->outUrbsDone, e->inUrbsDone, e->urbErrors, e->pktErrors, e->rxOverflow, e->txPadSamples,
-                  e->dead};
-    (*env)->SetLongArrayRegion(env, out, 0, 7, v);
+    engine_t *e = acquire_engine(h);
+    if (!e) return;
+    if ((*env)->GetArrayLength(env, out) >= 7) {
+        jlong v[7] = {e->outUrbsDone, e->inUrbsDone, e->urbErrors, e->pktErrors, e->rxOverflow, e->txPadSamples,
+                      e->dead};
+        (*env)->SetLongArrayRegion(env, out, 0, 7, v);
+    }
+    release_engine(e);
 }
 
 /* Stops streaming and frees everything. The fd stays owned by the caller. */
 JNIEXPORT void JNICALL
 Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeClose(JNIEnv *env, jclass clazz, jlong h) {
-    engine_t *e = (engine_t *) (intptr_t) h;
+    if (h < 1 || h > MAX_ENGINES) return;
+    pthread_mutex_lock(&g_engines_mu);
+    engine_t *e = g_engines[h - 1];
+    g_engines[h - 1] = NULL; /* no new call can find it */
+    pthread_mutex_unlock(&g_engines_mu);
     if (!e) return;
     e->running = 0;
+    mark_dead(e); /* wakes any reader blocked in nativeRead */
+    pthread_mutex_lock(&g_engines_mu);
+    while (e->users > 0) pthread_cond_wait(&g_engines_cv, &g_engines_mu);
+    pthread_mutex_unlock(&g_engines_mu);
     /* A discard issued before a late resubmit would miss it, so keep discarding until the thread is out. */
     for (int tries = 0; !e->done && tries < 400; tries++) {
         for (int i = 0; i < NURBS; i++) {
