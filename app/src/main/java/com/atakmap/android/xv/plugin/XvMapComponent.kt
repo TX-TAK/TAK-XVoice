@@ -6992,11 +6992,12 @@ class XvMapComponent : AbstractMapComponent() {
     // channel 2 session the VS1 != VS2 guard never starts).
     private fun channel2SharesChannel1(): Boolean {
         val transport = mumbleTransport() ?: return false
-        if (transport.slotsShareAudio()) return true
         val sec = lastSecondaryChannel
-        return !sec.isNullOrBlank() &&
-            com.atakmap.android.xv.transport.AutoJoinPolicy
-                .sameChannel(sec, transport.joinedChannelName())
+        val savedCollision =
+            !sec.isNullOrBlank() &&
+                com.atakmap.android.xv.transport.AutoJoinPolicy
+                    .sameChannel(sec, transport.joinedChannelName())
+        return transport.slotsShareAudio() || savedCollision
     }
 
     // Channel 2 going live / dropping changes the PTT2 gate without any

@@ -54,21 +54,31 @@ class ChannelLinkGraph {
     fun shareAudio(
         a: Int,
         b: Int,
+    ): Boolean =
+        when {
+            a < 0 || b < 0 -> false
+            a == b -> true
+            else -> reachable(a, b)
+        }
+
+    // Breadth-first walk over links. Caller holds the monitor.
+    private fun reachable(
+        a: Int,
+        b: Int,
     ): Boolean {
-        if (a < 0 || b < 0) return false
-        if (a == b) return true
-        val seen = HashSet<Int>()
-        val queue = ArrayDeque<Int>()
-        queue.add(a)
-        seen.add(a)
-        while (queue.isNotEmpty()) {
-            val next = queue.removeFirst()
-            for (n in adjacency[next].orEmpty()) {
-                if (n == b) return true
-                if (seen.add(n)) queue.add(n)
+        val seen = hashSetOf(a)
+        val queue = ArrayDeque(listOf(a))
+        var found = false
+        while (!found && queue.isNotEmpty()) {
+            for (n in adjacency[queue.removeFirst()].orEmpty()) {
+                if (n == b) {
+                    found = true
+                } else if (seen.add(n)) {
+                    queue.add(n)
+                }
             }
         }
-        return false
+        return found
     }
 
     private fun link(

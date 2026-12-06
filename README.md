@@ -190,9 +190,11 @@ XV also adds:
   live connection (no reconnect) and is unavailable while keyed or on a
   direct call. If the server refuses one side, the swap is undone.
 - **Server-side channel moves and links** — an admin can move either
-  channel from any Mumble client, and the move is remembered. If channel
-  2 lands in channel 1's channel, or the two channels are linked on the
-  server, XV treats them as one: each talker is heard once, PTT2 keys
+  channel from any Mumble client, and the move is remembered, except
+  that channel 2 is never saved onto channel 1's channel: there it keeps
+  its last separate channel, so it comes back after a reconnect. If
+  channel 2 lands in channel 1's channel, or the two channels are linked
+  on the server, XV treats them as one: each talker is heard once, PTT2 keys
   channel 1 under channel 1's listen-only rule, and your own voice is
   never played back to you. A move under a live transmission ends it;
   press again to talk on the new channel.

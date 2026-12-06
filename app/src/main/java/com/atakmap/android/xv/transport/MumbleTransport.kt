@@ -1590,7 +1590,15 @@ class MumbleTransport(
             Log.w(TAG, "sendFrame dropped — primary not connected")
             return
         }
-        val slot = pickSlotForSend(frame.targetSlot) ?: return
+        // Route once per burst, then hold it: a link, unlink or admin move
+        // mid-burst must not split one utterance across two sessions, and
+        // the terminator must close the stream the frames actually used.
+        val now = System.currentTimeMillis()
+        val slot =
+            liveBurstRoute(frame.targetSlot, now)
+                ?: pickSlotForSend(frame.targetSlot)
+                ?: return
+        burstRouteBySlot[frame.targetSlot] = BurstRoute(slot, now)
         val s = slot.session
         if (s == null) {
             Log.e(TAG, "sendFrame slot=${slot.idx} dropped — session null")
@@ -1642,19 +1650,41 @@ class MumbleTransport(
 
     @Volatile private var lastSlotRoute: SlotRouting.Route? = null
 
+    // Requested slot -> session slot the current burst is going out on.
+    // Set by the burst's first routed frame, cleared by its terminator. A
+    // route idle past BURST_ROUTE_STALE_MS is ignored, so a terminator
+    // lost across the service boundary can't pin the next burst.
+    private class BurstRoute(
+        val slot: Slot,
+        val lastFrameMs: Long,
+    )
+
+    private val burstRouteBySlot = java.util.concurrent.ConcurrentHashMap<Int, BurstRoute>()
+
+    private fun liveBurstRoute(
+        requested: Int,
+        nowMs: Long,
+    ): Slot? = burstRouteBySlot[requested]?.takeIf { nowMs - it.lastFrameMs < BURST_ROUTE_STALE_MS }?.slot
+
     /**
      * End-of-utterance terminator. Slot must match the burst's slot or
      * the receiving client leaves a stuck talker indicator on whichever
      * session's user was speaking.
      */
     fun sendTerminator(targetSlot: Int = 0) {
+        // Close the stream the burst's frames used, even if routing has
+        // changed since (link removed, admin move). Fall back to a fresh
+        // route only for a burst that never sent a frame.
+        val pinned = liveBurstRoute(targetSlot, System.currentTimeMillis())
+        burstRouteBySlot.remove(targetSlot)
         if (!primary.connected) return
-        val slot = pickSlotForSend(targetSlot) ?: return
+        val slot = pinned ?: pickSlotForSend(targetSlot) ?: return
         // Terminator over channel target — matches the burst it ends.
         slot.session?.sendVoice(ByteArray(0), target = 0, terminator = true)
     }
 
     override fun disconnect() {
+        burstRouteBySlot.clear()
         Log.i(TAG, "MumbleTransport.disconnect() — tearing down both slots")
         // Drop any in-flight swap: its deadline must not issue rollback
         // joins against a dead transport. The reconnect factory re-reads
@@ -2463,6 +2493,10 @@ class MumbleTransport(
     }
 
     companion object {
+        // A burst's route outlives brief frame gaps (frames are 20 ms) but
+        // not a missed terminator before the next press.
+        private const val BURST_ROUTE_STALE_MS = 1_000L
+
         private const val TAG = "XvMumble"
 
         // How long after a peer's last voice frame we still consider them
