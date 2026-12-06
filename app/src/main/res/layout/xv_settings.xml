@@ -1017,156 +1017,27 @@
                     android:textColor="@color/xv_text"
                     android:visibility="gone" />
 
-                <TextView
-                    style="@style/XV.SectionHeader"
-                    android:layout_marginTop="16dp"
-                    android:text="Radio service" />
-
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_service"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Radio service" />
-                <TextView
-                    android:id="@+id/xv_label_radio_license"
-                    style="@style/XV.CaptionBlock"
-                    android:text="" />
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_class"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Radio classification" />
-
-                <TextView
-                    style="@style/XV.SectionHeader"
-                    android:layout_marginTop="16dp"
-                    android:text="Identification" />
-
-                <TextView
-                    android:id="@+id/xv_label_radio_station"
-                    style="@style/XV.CaptionBlock"
-                    android:text="" />
-                <EditText
-                    android:id="@+id/xv_edit_radio_station"
-                    style="@style/XV.Field"
-                    android:layout_width="match_parent"
-                    android:hint="Call sign or unit ID"
-                    android:inputType="text"
-                    android:maxLength="32" />
-
-                <TextView
-                    style="@style/XV.SectionHeader"
-                    android:layout_marginTop="16dp"
-                    android:text="Radio net (the RF side)" />
-
-                <EditText
-                    android:id="@+id/xv_edit_radio_net"
-                    style="@style/XV.Field"
-                    android:layout_width="match_parent"
-                    android:hint="Net or club name"
-                    android:inputType="text"
-                    android:maxLength="32" />
-
-                <EditText
-                    android:id="@+id/xv_edit_radio_label"
-                    style="@style/XV.Field"
-                    android:layout_width="match_parent"
-                    android:hint="Frequency or channel (e.g. 146.520)"
-                    android:inputType="text"
-                    android:maxLength="32" />
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_tone"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="PL tone" />
-                <TextView
-                    style="@style/XV.CaptionBlock"
-                    android:text="Shown to operators and published with the bridge. XV does not set the radio; program the tone on the radio itself." />
-
-                <TextView
-                    style="@style/XV.SectionHeader"
-                    android:layout_marginTop="16dp"
-                    android:text="Linked server channel and transmit" />
-
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_channel"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Radio voice channel" />
-
-                <TextView
-                    android:id="@+id/xv_label_radio_channel_note"
-                    style="@style/XV.CaptionBlock"
-                    android:text="" />
-                <TextView
-                    style="@style/XV.CaptionBlock"
-                    android:text="Create this channel on the server. This phone locks its second voice slot to it while the bridge is on." />
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_tx"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Who may transmit" />
-
-                <TextView
-                    style="@style/XV.CaptionBlock"
-                    android:layout_marginTop="8dp"
-                    android:text="Longest single transmission over the air. Radio talk runs longer than voice chat, so this is generous; the bridge cuts a stuck transmission off at this limit." />
-
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_timeout"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Transmit time limit" />
-                <TextView
-                    style="@style/XV.CaptionBlock"
-                    android:text="Which voice channel carries the radio. The radio channel stays put there (it cannot be re-picked) and follows it if you swap channels 1 and 2. The other channel stays yours; whatever the radio displaced comes back when the bridge is off." />
-
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_slot"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Voice channel for the radio" />
-
-                <LinearLayout style="@style/XV.Row">
+                <LinearLayout
+                    style="@style/XV.Card">
 
                     <TextView
-                        android:id="@+id/xv_label_radio_agc"
-                        style="@style/XV.Row.Label"
-                        android:labelFor="@+id/xv_switch_radio_agc"
-                        android:text="Auto gain (even out weak and strong stations)" />
-
-                    <Switch
-                        android:id="@+id/xv_switch_radio_agc"
-                        style="@style/XV.Switch" />
+                        android:id="@+id/xv_radio_summary"
+                        style="@style/XV.Text.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="4dp"
+                        android:text="" />
                 </LinearLayout>
 
-                <LinearLayout style="@style/XV.Row">
+                <Button
+                    android:id="@+id/xv_btn_radio_setup"
+                    style="@style/XV.Button"
+                    android:text="Set up radio" />
 
-                    <TextView
-                        android:id="@+id/xv_label_radio_nr"
-                        style="@style/XV.Row.Label"
-                        android:labelFor="@+id/xv_switch_radio_nr"
-                        android:text="Noise reduction (cut radio hiss)" />
-
-                    <Switch
-                        android:id="@+id/xv_switch_radio_nr"
-                        style="@style/XV.Switch" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/XV.CaptionBlock"
-                    android:text="Receive level: how loud radio audio is for people on the channel and on this phone. The bridge already levels weak and strong stations and filters rumble and hiss; raise this only if everything is quiet." />
-
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_rx_level"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Radio receive level" />
-
-                <TextView
-                    style="@style/XV.CaptionBlock"
-                    android:text="Transmit drive: how hard channel speech drives the radio's input. Too high sounds harsh or splatters on the air; too low is quiet to the far end." />
-
-                <Spinner
-                    android:id="@+id/xv_spinner_radio_tx_level"
-                    style="@style/XV.Spinner"
-                    android:contentDescription="Radio transmit drive" />
-                <TextView
-                    android:id="@+id/xv_label_radio_tx"
-                    style="@style/XV.CaptionBlock"
-                    android:text="" />
+                <Button
+                    android:id="@+id/xv_btn_radio_advanced"
+                    style="@style/XV.Button"
+                    android:text="Advanced audio" />
 
                 <View
                     android:layout_width="match_parent"
