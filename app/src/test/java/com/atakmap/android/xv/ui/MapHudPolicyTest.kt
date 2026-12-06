@@ -221,14 +221,18 @@ class MapHudPolicyTest {
     }
 
     @Test
-    fun `channel 2 sharing channel 1 is drawn LINKED but stays pressable`() {
-        val s = slot(1).copy(sharesChannel1 = true, talkers = listOf("Bravo-2"))
+    fun `channel 2 sharing channel 1 is greyed, keeps its name, and stays pressable`() {
+        val s = slot(1).copy(channel = "Bravo", sharesChannel1 = true, talkers = listOf("Bravo-2"))
         val b = MapHudPolicy.button(s)
         assertEquals(MapHudPolicy.Look.LINKED, b.look)
-        assertEquals("LINKED", b.label)
-        // Pressing and transmitting still look like any other press.
-        assertEquals(MapHudPolicy.Look.PRESSED, MapHudPolicy.button(s, held = true).look)
+        assertEquals("BRAVO", b.label)
+        assertTrue(b.linked)
+        // Pressing and transmitting still look like any other press, badge kept.
+        val held = MapHudPolicy.button(s, held = true)
+        assertEquals(MapHudPolicy.Look.PRESSED, held.look)
+        assertTrue(held.linked)
         assertEquals(MapHudPolicy.Look.TRANSMITTING, MapHudPolicy.button(s.copy(transmitting = true)).look)
+        assertFalse(MapHudPolicy.button(slot(1)).linked)
     }
 
     @Test

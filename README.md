@@ -196,9 +196,10 @@ XV also adds:
   channel 2 lands in channel 1's channel, or the two channels are linked
   on the server, XV treats them as one: each talker is heard once, PTT2 keys
   channel 1 under channel 1's listen-only rule, and your own voice is
-  never played back to you. Channel 2 is then drawn dimmed (🔗 on its
-  name when linked, LINKED on its map PTT) but PTT2 stays usable, and a
-  toast says when the channels start or stop sharing. A move under a
+  never played back to you. Channel 2 keeps its own channel name and
+  gets a blue link badge on its hex (its map PTT is also greyed out), but
+  PTT2 stays usable, and a toast says when the channels start or stop
+  sharing. A move under a
   live transmission ends it; press again to talk on the new channel.
 - **LMR-style emergency button** — short press fires an ATAK alert;
   long press (1 s) cancels. Which alert is set in Settings › Devices

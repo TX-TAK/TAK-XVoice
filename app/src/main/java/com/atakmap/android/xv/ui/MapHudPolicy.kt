@@ -68,8 +68,9 @@ object MapHudPolicy {
 
         /**
          * Channel 2 shares channel 1's audio (server link / same channel):
-         * drawn dim like UNAVAILABLE but still pressable — PTT2 keys
-         * channel 1. Labelled LINKED.
+         * greyed out like UNAVAILABLE but still pressable — PTT2 keys
+         * channel 1. Keeps its own channel name; the link badge
+         * ([Button.linked]) marks it.
          */
         LINKED,
     }
@@ -93,6 +94,8 @@ object MapHudPolicy {
         val look: Look,
         val label: String,
         val onMesh: Boolean = false,
+        // Draw the link badge (channel 2 sharing channel 1), whatever the look.
+        val linked: Boolean = false,
     )
 
     fun visible(
@@ -140,10 +143,9 @@ object MapHudPolicy {
             when (look) {
                 Look.TRANSMITTING -> "TX"
                 Look.DENIED -> "DENIED"
-                Look.LINKED -> "LINKED"
                 else -> labelName(s.channel)
             }
-        return Button(s.slot, look, label, onMesh = s.onMesh)
+        return Button(s.slot, look, label, onMesh = s.onMesh, linked = s.sharesChannel1)
     }
 
     /**

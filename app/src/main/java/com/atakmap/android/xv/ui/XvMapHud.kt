@@ -284,7 +284,7 @@ class XvMapHud(
         b: MapHudPolicy.Button,
     ) {
         val frame = labelFrame(b.label)
-        val key = "${b.look}|${b.onMesh}|$frame|${hexWidthPx.toInt()}"
+        val key = "${b.look}|${b.onMesh}|${b.linked}|$frame|${hexWidthPx.toInt()}"
         if (renderedKey[b.slot] == key) return
         renderedKey[b.slot] = key
         // Pre-draw this slot's PRESSED and TX images, so press feedback is
@@ -328,7 +328,7 @@ class XvMapHud(
 
     // Drawn + written once per slot/look/label/size; later uses are a map hit.
     private fun iconUri(b: MapHudPolicy.Button): String? {
-        val key = "${b.slot}|${b.look}|${b.onMesh}|${b.label}|${hexWidthPx.toInt()}"
+        val key = "${b.slot}|${b.look}|${b.onMesh}|${b.linked}|${b.label}|${hexWidthPx.toInt()}"
         // ATAK's GL image loader didn't render a base64:// URI on device
         // (widget took touches but drew nothing). Write the PNG into ATAK's
         // own cache dir — same process/UID as the map renderer, readable
@@ -347,7 +347,8 @@ class XvMapHud(
     ) {
         pendingIcons += key
         val bmp = drawHex(b)
-        val safe = "${b.slot}_${b.look}_${if (b.onMesh) "mesh_" else ""}${b.label}_${hexWidthPx.toInt()}".replace(
+        val flags = (if (b.onMesh) "mesh_" else "") + (if (b.linked) "link_" else "")
+        val safe = "${b.slot}_${b.look}_$flags${b.label}_${hexWidthPx.toInt()}".replace(
             Regex("[^A-Za-z0-9_]"),
             "_"
         )
@@ -412,6 +413,7 @@ class XvMapHud(
                 MapHudPolicy.Look.DENIED -> Triple(black, red, red)
                 MapHudPolicy.Look.RECEIVING -> Triple(honey, honey, black)
                 MapHudPolicy.Look.UNAVAILABLE -> Triple(black, dim, dim)
+                // Greyed like UNAVAILABLE; the link badge says why.
                 MapHudPolicy.Look.LINKED -> Triple(black, dim, dim)
                 MapHudPolicy.Look.IDLE -> Triple(black, honey, text)
             }
@@ -434,7 +436,32 @@ class XvMapHud(
         p.textSize = 13f * density * scale()
         c.drawText("${b.slot + 1}", m + w / 2f, m + h * 0.27f, p)
         drawLabel(c, p, b.label, m + w / 2f, m + h * 0.58f)
+        if (b.linked) drawLinkBadge(c, m + w * 0.84f, m + h * 0.14f, w * 0.14f)
         return bmp
+    }
+
+    // iOS-style link badge on the hex's top-right corner (empty space on a
+    // pointy-top hex): Bluebonnet disc, Hive Black ring, white chain link.
+    private fun drawLinkBadge(
+        c: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+    ) {
+        val res = pluginContext.resources
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.FILL
+        p.color = res.getColor(R.color.xv_net, null)
+        c.drawCircle(cx, cy, r, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.5f * density
+        p.color = res.getColor(R.color.xv_bg, null)
+        c.drawCircle(cx, cy, r, p)
+        val glyph = r * 0.72f
+        res.getDrawable(R.drawable.ic_xv_link, null)?.mutate()?.apply {
+            setBounds((cx - glyph).toInt(), (cy - glyph).toInt(), (cx + glyph).toInt(), (cy + glyph).toInt())
+            draw(c)
+        }
     }
 
     // Labels are sized for the 72dp reference hex and scale with the size setting.
