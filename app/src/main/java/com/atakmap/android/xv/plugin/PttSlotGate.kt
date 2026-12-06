@@ -15,6 +15,9 @@ object PttSlotGate {
      * @param channel2Live whether channel 2's session is joined and keyable.
      * @param slot0Suppressed server suppress (listen-only) on channel 1.
      * @param slot1Suppressed server suppress on channel 2 (ignored when off).
+     * @param channel2SharesChannel1 channel 2 is channel 1's channel, or
+     *   linked to it server-side (admin move / channel link). PTT2 then
+     *   keys channel 1, so it takes channel 1's gate.
      *
      * Channel 2 configured but not live (joining / reconnecting / down for
      * a call) is a refusal: PTT2 must NOT silently key channel 1 then.
@@ -24,5 +27,10 @@ object PttSlotGate {
         channel2Live: Boolean,
         slot0Suppressed: Boolean,
         slot1Suppressed: Boolean,
-    ): Boolean = if (channel2On) channel2Live && !slot1Suppressed else !slot0Suppressed
+        channel2SharesChannel1: Boolean = false,
+    ): Boolean =
+        when {
+            !channel2On || channel2SharesChannel1 -> !slot0Suppressed
+            else -> channel2Live && !slot1Suppressed
+        }
 }

@@ -1,5 +1,6 @@
 package com.atakmap.android.xv.audio
 
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertFalse
@@ -340,5 +341,53 @@ class PttDispatcherTest {
         // state, not the held set).
         assertTrue(d.isLatched())
         verify(exactly = 0) { txController.stop() }
+    }
+
+    // ============================================================
+    // Channel move under a live burst
+    // ============================================================
+
+    @Test
+    fun `channel move on the keyed slot ends the burst`() {
+        val d = buildDispatcher()
+        every { txController.burstSlot() } returns 1
+        assertTrue(d.releaseForChannelMove(1))
+        verify(exactly = 1) { txController.stop() }
+    }
+
+    @Test
+    fun `channel 1 move also ends a PTT2 burst`() {
+        val d = buildDispatcher()
+        every { txController.burstSlot() } returns 1
+        assertTrue(d.releaseForChannelMove(0))
+        verify(exactly = 1) { txController.stop() }
+    }
+
+    @Test
+    fun `channel 2 move leaves a channel 1 burst alone`() {
+        val d = buildDispatcher()
+        every { txController.burstSlot() } returns 0
+        assertFalse(d.releaseForChannelMove(1))
+        verify(exactly = 0) { txController.stop() }
+    }
+
+    @Test
+    fun `no burst - nothing to end`() {
+        val d = buildDispatcher()
+        every { txController.burstSlot() } returns null
+        assertFalse(d.releaseForChannelMove(0))
+        verify(exactly = 0) { txController.stop() }
+    }
+
+    @Test
+    fun `after a move-release the held button does not re-key`() {
+        val d = buildDispatcher()
+        d.down(slot = 1)
+        every { txController.burstSlot() } returns 1
+        assertTrue(d.releaseForChannelMove(1))
+        every { txController.burstSlot() } returns null
+        d.up(slot = 1)
+        // Only the original press started a burst; a fresh press is needed.
+        verify(exactly = 1) { txController.start(slot = 1) }
     }
 }

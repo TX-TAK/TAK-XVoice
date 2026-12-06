@@ -269,6 +269,14 @@ class MumbleTransport(
     @Volatile
     private var activeSecondaryName: String? = config.secondaryChannelName?.takeIf { it.isNotBlank() }
 
+    // Server-side channel links (fed by both sessions; same server, same
+    // tree). Linked channel 1 / channel 2 are treated like one channel:
+    // channel 2's RX copy is dropped and PTT2 goes out on channel 1.
+    private val channelLinks = ChannelLinkGraph()
+
+    @Volatile
+    private var lastSlotsShareAudio = false
+
     // Per-session cache of channel IDs we've been observed as
     // suppressed on. PermissionQuery only sees ACL bits, so a
     // direction=OUT channel where the operator has ACL Speak=true
@@ -1042,6 +1050,8 @@ class MumbleTransport(
                 deviceUid = config.deviceUid,
             )
         slot.session = s
+        // A fresh primary session re-sends the full link set on sync.
+        if (slot.isPrimary()) channelLinks.clear()
         s.connect()
     }
 
@@ -1510,6 +1520,68 @@ class MumbleTransport(
         }
     }
 
+    /**
+     * Whether a Mumble frame on [slotIdx] from [speakerSession] must not be
+     * played locally: channel 2's copy while channel 2 shares channel 1
+     * (same channel mid-swap / admin merge, or linked server-side), or
+     * audio from our own other session. Playback only — the frame still
+     * goes to the mesh bridge relay.
+     */
+    fun isPlaybackSuppressed(
+        slotIdx: Int,
+        speakerSession: Long,
+    ): Boolean {
+        val slot = slotFor(slotIdx) ?: return false
+        return isPlaybackSuppressed(slot, speakerSession)
+    }
+
+    private fun isPlaybackSuppressed(
+        slot: Slot,
+        speakerSession: Long,
+    ): Boolean =
+        ChannelSwap.shouldDropSecondaryRx(slot.idx, slot.joinedChannelId, primary.joinedChannelId) ||
+            (slot.idx == 1 && channelLinks.shareAudio(slot.joinedChannelId, primary.joinedChannelId)) ||
+            isSiblingSession(slot, speakerSession)
+
+    private fun isSiblingSession(
+        slot: Slot,
+        speakerSession: Long,
+    ): Boolean {
+        val other = if (slot.isPrimary()) secondary else primary
+        val id = other?.session?.ourSessionId() ?: 0
+        return id != 0 && speakerSession == id.toLong()
+    }
+
+    /**
+     * Whether channel 1 and channel 2 currently share audio (one channel,
+     * or linked). Exposed so the plugin can label channel 2.
+     */
+    fun slotsShareAudio(): Boolean {
+        val sec = secondary ?: return false
+        return channelLinks.shareAudio(primary.joinedChannelId, sec.joinedChannelId)
+    }
+
+    /** How channel 2 shares channel 1's audio right now (live sessions only). */
+    fun slotSharing(): SlotSharing =
+        SlotSharing.of(primary.joinedChannelId, secondary?.joinedChannelId ?: -1, channelLinks)
+
+    // Logs (and records in the field log) each transition into / out of
+    // shared audio, so a server-side link or move is visible after the fact.
+    private fun noteSlotsShareAudio(why: String) {
+        val now = slotsShareAudio()
+        if (now == lastSlotsShareAudio) return
+        lastSlotsShareAudio = now
+        val msg =
+            if (now) {
+                "channels 1 and 2 now share audio ($why) — channel 2 RX muted, PTT2 keys channel 1"
+            } else {
+                "channels 1 and 2 separate again ($why)"
+            }
+        Log.i(TAG, msg)
+        com.atakmap.android.xv.util.DiagnosticLogger
+            .event(tag = "XvChan", message = msg)
+    }
+
     private fun slotFor(idx: Int): Slot? =
         when (idx) {
             0 -> primary
@@ -1522,7 +1594,15 @@ class MumbleTransport(
             Log.w(TAG, "sendFrame dropped — primary not connected")
             return
         }
-        val slot = pickSlotForSend(frame.targetSlot) ?: return
+        // Route once per burst, then hold it: a link, unlink or admin move
+        // mid-burst must not split one utterance across two sessions, and
+        // the terminator must close the stream the frames actually used.
+        val now = System.currentTimeMillis()
+        val slot =
+            liveBurstRoute(frame.targetSlot, now)
+                ?: pickSlotForSend(frame.targetSlot)
+                ?: return
+        burstRouteBySlot[frame.targetSlot] = BurstRoute(slot, now)
         val s = slot.session
         if (s == null) {
             Log.e(TAG, "sendFrame slot=${slot.idx} dropped — session null")
@@ -1546,11 +1626,19 @@ class MumbleTransport(
         val route =
             SlotRouting.route(
                 requestedSlot = requested,
-                secondaryConfigured = !activeSecondaryName.isNullOrBlank(),
+                // A saved channel 2 that names channel 1's channel (an
+                // admin move persisted before a reconnect) never gets a
+                // session — the VS1 != VS2 guard refuses it — so it counts
+                // as "channel 2 off": PTT2 keys channel 1, not a dead drop.
+                secondaryConfigured =
+                !activeSecondaryName.isNullOrBlank() &&
+                    !AutoJoinPolicy.sameChannel(activeSecondaryName, primary.joinedChannelName()),
                 secondaryPresent = sec != null,
                 secondaryJoined = sec != null && sec.connected && sec.joinedChannelId >= 0,
+                // Same channel, or channels linked server-side: either way
+                // channel 1 carries PTT2.
                 sameChannelAsPrimary =
-                sec != null && primary.joinedChannelId >= 0 && sec.joinedChannelId == primary.joinedChannelId,
+                sec != null && channelLinks.shareAudio(primary.joinedChannelId, sec.joinedChannelId),
             )
         // Per-frame at audio rates: log only on route changes.
         if (requested > 0 && route != lastSlotRoute) {
@@ -1566,19 +1654,41 @@ class MumbleTransport(
 
     @Volatile private var lastSlotRoute: SlotRouting.Route? = null
 
+    // Requested slot -> session slot the current burst is going out on.
+    // Set by the burst's first routed frame, cleared by its terminator. A
+    // route idle past BURST_ROUTE_STALE_MS is ignored, so a terminator
+    // lost across the service boundary can't pin the next burst.
+    private class BurstRoute(
+        val slot: Slot,
+        val lastFrameMs: Long,
+    )
+
+    private val burstRouteBySlot = java.util.concurrent.ConcurrentHashMap<Int, BurstRoute>()
+
+    private fun liveBurstRoute(
+        requested: Int,
+        nowMs: Long,
+    ): Slot? = burstRouteBySlot[requested]?.takeIf { nowMs - it.lastFrameMs < BURST_ROUTE_STALE_MS }?.slot
+
     /**
      * End-of-utterance terminator. Slot must match the burst's slot or
      * the receiving client leaves a stuck talker indicator on whichever
      * session's user was speaking.
      */
     fun sendTerminator(targetSlot: Int = 0) {
+        // Close the stream the burst's frames used, even if routing has
+        // changed since (link removed, admin move). Fall back to a fresh
+        // route only for a burst that never sent a frame.
+        val pinned = liveBurstRoute(targetSlot, System.currentTimeMillis())
+        burstRouteBySlot.remove(targetSlot)
         if (!primary.connected) return
-        val slot = pickSlotForSend(targetSlot) ?: return
+        val slot = pinned ?: pickSlotForSend(targetSlot) ?: return
         // Terminator over channel target — matches the burst it ends.
         slot.session?.sendVoice(ByteArray(0), target = 0, terminator = true)
     }
 
     override fun disconnect() {
+        burstRouteBySlot.clear()
         Log.i(TAG, "MumbleTransport.disconnect() — tearing down both slots")
         // Drop any in-flight swap: its deadline must not issue rollback
         // joins against a dead transport. The reconnect factory re-reads
@@ -1817,6 +1927,22 @@ class MumbleTransport(
             if (slot.isPrimary() && channel.hasName()) {
                 fireChannelByNameMatch(channel.channelId, channel.name)
             }
+            if (channel.hasChannelId() &&
+                (channel.linksCount + channel.linksAddCount + channel.linksRemoveCount) > 0
+            ) {
+                channelLinks.apply(
+                    channelId = channel.channelId,
+                    links = channel.linksList,
+                    linksAdd = channel.linksAddList,
+                    linksRemove = channel.linksRemoveList,
+                )
+                Log.i(
+                    TAG,
+                    "[$tag] channel ${channel.channelId} links=${channel.linksList} " +
+                        "+${channel.linksAddList} -${channel.linksRemoveList}",
+                )
+                noteSlotsShareAudio("link change")
+            }
         }
 
         override fun onChannelRemove(channelId: Int) {
@@ -1829,6 +1955,8 @@ class MumbleTransport(
                 Log.i(TAG, "[$tag] preCallChannelId $channelId removed server-side — clearing rejoin target")
                 slot.preCallChannelId = -1
             }
+            channelLinks.remove(channelId)
+            noteSlotsShareAudio("channel removed")
         }
 
         override fun onUser(user: MumbleProto.UserState) {
@@ -1938,6 +2066,7 @@ class MumbleTransport(
                 val prev = slot.joinedChannelId
                 slot.joinedChannelId = user.channelId
                 Log.i(TAG, "[$tag] *** WE MOVED: channel $prev → ${user.channelId} ***")
+                noteSlotsShareAudio("slot ${slot.idx} moved")
                 if (prev != user.channelId) {
                     val name = AutoJoinPolicy.displayName(user.channelId, s?.channelNameById(user.channelId))
                     // L1: byAdmin if the move didn't come from a
@@ -2304,10 +2433,13 @@ class MumbleTransport(
             // to talkingPeers either, so the UI doesn't surface a
             // muted-channel speaker.
             if (slot.rxMutedForCall) return
-            // Both sessions briefly in one channel (mid-swap / half-swap):
-            // the server sends every frame to both identities. Keep the
-            // primary's copy only so talkers aren't heard twice.
-            if (ChannelSwap.shouldDropSecondaryRx(slot.idx, slot.joinedChannelId, primary.joinedChannelId)) return
+            // Duplicate / own-voice copies (shared or linked channels, our
+            // other session) are suppressed for PLAYBACK only. They are
+            // still forwarded below: the plugin hands every Mumble frame to
+            // the mesh bridge first, and channel 2's bridge must keep
+            // relaying channel 2's server audio (which a link fills with
+            // channel 1's talkers) to channel 2's mesh-only peers.
+            val playbackSuppressed = isPlaybackSuppressed(slot, speakerSession)
             // Forward path: if a service-side voice plant is wired up,
             // ship raw Opus across to it (decode + AudioTrack happen in
             // our APK's UID where they have the privileges to keep
@@ -2315,6 +2447,9 @@ class MumbleTransport(
             // decode + playback below.
             onIncomingOpus?.let { forward ->
                 forward(slot.idx, opusPayload, speakerSession, sequence)
+                // No talker / frame events for a suppressed copy, so the UI
+                // never shows a muted duplicate as a channel 2 speaker.
+                if (playbackSuppressed) return
                 transportListener?.onVoiceFrame(
                     VoiceFrame(
                         opusPayload = opusPayload,
@@ -2332,6 +2467,7 @@ class MumbleTransport(
             // Legacy in-plugin decode + playback path. Used when no
             // forward callback is configured (still useful for offline
             // tests that don't bind the service).
+            if (playbackSuppressed) return
             val pb = playback ?: return
             val factory = opusDecoderFactory ?: return
             val decoder = slot.decoders.computeIfAbsent(speakerSession) { factory() }
@@ -2361,6 +2497,10 @@ class MumbleTransport(
     }
 
     companion object {
+        // A burst's route outlives brief frame gaps (frames are 20 ms) but
+        // not a missed terminator before the next press.
+        private const val BURST_ROUTE_STALE_MS = 1_000L
+
         private const val TAG = "XvMumble"
 
         // How long after a peer's last voice frame we still consider them

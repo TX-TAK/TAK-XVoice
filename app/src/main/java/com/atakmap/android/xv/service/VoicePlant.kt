@@ -1469,6 +1469,12 @@ class VoicePlant(
     fun notifyChannelMoved(slot: Int) {
         Log.i(TAG, "notifyChannelMoved slot=$slot — debouncing RX")
         audioPlayback.notifyChannelMoved()
+        if (pttDispatcher.releaseForChannelMove(slot)) {
+            val msg = "channel move on slot $slot ended the burst in flight — press again to talk"
+            Log.w(TAG, msg)
+            com.atakmap.android.xv.util.DiagnosticLogger
+                .event(tag = "XvTx", severity = 'W', message = msg)
+        }
     }
 
     /**

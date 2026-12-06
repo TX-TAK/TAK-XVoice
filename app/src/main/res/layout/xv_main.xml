@@ -270,6 +270,7 @@
         android:layout_height="84dp"
         android:layout_marginTop="6dp"
         android:background="@drawable/xv_card_bg"
+        android:clipChildren="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="8dp"
@@ -277,17 +278,38 @@
         android:visibility="gone"
         tools:visibility="visible">
 
-        <TextView
-            android:id="@+id/xv_slot_badge_2"
+        <!-- Hex 2 plus its link badge (top-right, shown while channel 2
+             shares channel 1's audio). Same footprint as hex 1 so the
+             rows stay aligned; the badge overhangs by translation. -->
+        <FrameLayout
             android:layout_width="24dp"
             android:layout_height="27dp"
-            android:background="@drawable/xv_hex_badge"
-            android:gravity="center"
-            android:importantForAccessibility="no"
-            android:text="2"
-            android:textColor="@color/xv_bg"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:clipChildren="false"
+            android:importantForAccessibility="no">
+
+            <TextView
+                android:id="@+id/xv_slot_badge_2"
+                android:layout_width="24dp"
+                android:layout_height="27dp"
+                android:background="@drawable/xv_hex_badge"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:text="2"
+                android:textColor="@color/xv_bg"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/xv_link_badge_2"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_gravity="top|end"
+                android:importantForAccessibility="no"
+                android:translationX="6dp"
+                android:translationY="-5dp"
+                android:src="@drawable/xv_link_badge"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <!-- Tap the name area → unified channel list. -->
         <LinearLayout

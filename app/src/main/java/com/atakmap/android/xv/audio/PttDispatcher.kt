@@ -324,6 +324,28 @@ class PttDispatcher(
      * during the cellular call. Always force-stop now; idempotent
      * (TxController.stop is a no-op when state==IDLE).
      */
+    /**
+     * A slot's channel changed under a live burst (server admin move,
+     * link, picker). End the burst so the rest of the transmission doesn't
+     * land on a channel the operator didn't key: same software release as
+     * the TX timeout — the button may still be down, and a fresh press is
+     * needed to talk on the new channel. A move of channel 1 also ends a
+     * PTT2 burst, which rides channel 1 whenever channel 2 shares it.
+     * Returns true when a burst was ended.
+     */
+    fun releaseForChannelMove(movedSlot: Int): Boolean =
+        synchronized(heldLock) {
+            val slot = txController.burstSlot() ?: return@synchronized false
+            if (slot != movedSlot && movedSlot != 0) return@synchronized false
+            cancelTimeout()
+            tptPlayer?.stopTimeoutCutoff()
+            latchedActive = false
+            heldButtons.clear()
+            burstOwnerSource = null
+            txController.stop()
+            true
+        }
+
     fun release() =
         synchronized(heldLock) {
             cancelTimeout()
