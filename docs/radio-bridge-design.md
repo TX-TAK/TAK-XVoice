@@ -1,11 +1,16 @@
 # Radio bridge (RF interface) — design
 
-**Status: proposed.** Hardware feasibility was validated by a throwaway spike
+**Status: implemented, experimental, off by default.** Hardware feasibility
+was validated by a throwaway spike
 ([`spikes/usb-radio`](https://github.com/TX-TAK/TAK-XVoice/tree/main/spikes/usb-radio)).
-Nothing in the plugin is implemented yet, and no radio-bridge hardware is
-listed as supported: per the curated-hardware policy, an entry in the README
-"Hardware tested" list waits until the bridge has been integrated and
-validated end to end against real traffic.
+Phases 1 and 2 and most of phase 3 are in the plugin (section 12): native USB
+engine, bridge Mumble session, receive with squelch and DSP, keyed transmit,
+channel pin, CoT status and a guided setup. The bridge session has been seen
+joining its channel on a live server and the keyer was exercised over the
+air during the spike; end-to-end receive and transmit through the plugin
+against real event traffic has **not** been validated yet. No radio-bridge
+hardware is listed as supported: per the curated-hardware policy, an entry in
+the README "Hardware tested" list waits until that validation is done.
 
 ## 1. Purpose
 
@@ -49,15 +54,22 @@ Options considered:
    interleaving on one connection), the bridge would stop whenever the
    operator changes channel, and the server loses a distinct identity to key
    permissions on.
-3. **Chosen: a separate bridge connection plus a slot-2 lock on the bridge
+3. **Chosen: a separate bridge connection plus a channel pin on the bridge
    phone only.**
    - The bridge is a third kind of Mumble connection, `…B1`, that does not
      use slot routing. It has no PTT button, no UI slot, no operator
      controls. It relays between the Radio channel and the cable.
-   - On the **bridge phone only**, slot 2 is locked to the Radio channel while
-     the bridge runs, so the control operator hears and talks on the radio
-     with PTT2 like any member of that channel. Their previous channel 2 is
-     restored when the bridge stops. Slot 1 is untouched.
+   - On the **bridge phone only**, the Radio channel is pinned to the voice
+     channel the operator picks: channel 1 (PTT1) or channel 2 (PTT2,
+     default). The control operator hears and talks on the radio with that
+     PTT like any member of the channel. Channel 1 matters because cheap
+     speaker mics have a single PTT button and an operator who only needs one
+     net should not be forced onto two.
+   - The pin follows the channel: swapping channels 1 and 2 is allowed and
+     the Radio channel moves with it. While the bridge runs, the pinned
+     channel cannot be changed or re-selected from the channel pickers. The
+     channel it displaced is remembered and restored when the bridge stops
+     (`RadioChannelPin`, `XvMapComponent.reconcileRadioPin`).
    - For **everyone else** the Radio channel is an ordinary channel they put
      on slot 1 or 2.
 
@@ -168,13 +180,34 @@ Consequences to plan for:
    Opus-encode to the Radio channel.
 4. Ignore capture while keyed plus the release deadtime (section 7), so the
    bridge never relays its own transmission or a speaker-line sidetone.
-5. The control operator's slot-2 session ignores audio from the bridge's own
-   session (matched by the `B` suffix on the same callsign) so nothing plays
-   twice.
-6. **Mixing:** XV's playback has no mixer today (frames from different talkers
+5. The control operator's own voice sessions ignore audio from the bridge's
+   own session (`MumbleTransport.setBridgeSessionId`) so nothing plays twice.
+6. **Audio route:** the local monitor uses the same playback path and device
+   as channel audio. With no Bluetooth device, Android sends
+   voice-communication audio to the earpiece, so the speaker route is
+   re-applied at the start of a monitor burst, as it is for PTT.
+7. **Mixing:** XV's playback has no mixer (frames from different talkers
    interleave in arrival order). Radio audio arriving together with channel
-   audio needs a mixer or a priority rule (suggested: radio local monitor has
-   priority, other channel audio ducks). Required before shipping RX.
+   audio still needs a mixer or a priority rule; open item.
+
+### Receive and transmit DSP
+
+The platform noise suppressor and AGC attach only to an `AudioRecord`, which
+the cable does not use (section 5), so the bridge does its own conditioning
+in software (`RadioDsp.kt`, `SpectralDenoiser.kt`), treating the radio like a
+phone call:
+
+- **Receive:** 300 Hz high-pass and 3.4 kHz low-pass (voice band), spectral
+  noise reduction (512-point FFT, noise floor learned from frames without
+  speech, so it tracks the hiss even while the squelch is closed), automatic
+  gain (evens out weak and strong stations, holds in near silence, only while
+  the squelch is open), soft clip, then the receive level. Noise reduction and
+  auto gain are switches, both on by default.
+- **Transmit:** 300 Hz high-pass, then the transmit drive level (default
+  65 %), on top of the keep-alive tone.
+- Levels and switches live in the setup's Advanced audio page and reach the
+  service through `IXvVoice.radioBridgeSetLevels` (AIDL API 8); they are
+  replayed after the service rebinds.
 
 ## 7. Transmit path (keyer)
 
@@ -193,11 +226,14 @@ Because PTT is audio-triggered, the bridge generates its own PTT line:
    squelch is closed (no keying over incoming traffic), the sender is
    authorized by the server (section 8), and the transmit time-out has not
    been exceeded.
-6. **Time-out timer**: hard cap per transmission (default 60 s; per-service
-   profile), after which the tone stops regardless of input.
-7. **Station ID**: where the service profile requires it, the bridge inserts a
-   spoken or Morse ID using the configured callsign at the required interval
-   and at the end of a transmission (section 9). The callsign is operator
+6. **Time-out timer**: hard cap per transmission, after which the tone stops
+   regardless of input. Default 60 s; the operator picks 30, 60, 90, 120 or
+   180 s in setup (radio traffic runs longer than voice chat).
+7. **Station ID**: where the service profile requires it, the bridge should
+   insert a spoken or Morse ID using the configured callsign at the required
+   interval and at the end of a transmission (section 9). The interval logic
+   exists (`StationIdTimer`) but the ID audio is **not implemented yet**; until
+   it is, the control operator identifies manually. The callsign is operator
    configuration and is never stored in the repository.
 
 All system sounds are impossible on the cable because XV owns it exclusively
@@ -227,8 +263,8 @@ path.
   server stops unauthorized audio before it reaches the bridge).
 - XV's existing listen-only handling (`AclReconnectDecision`) means a member
   without Speak sees a listen-only Radio channel.
-- The bridge also enforces its own configured mode (receive only, control
-  operator only, authorized members) regardless of server permissions.
+- The bridge also enforces its own configured mode (receive only, or
+  authorized channel users) regardless of server permissions.
 
 ## 8a. Access control and containment
 
@@ -263,8 +299,9 @@ bridge never relays while it is somewhere it should not be:
 - An unresolved radio channel or a lost connection is also quiet.
 - Only ordinary channel talk (voice target 0) can key the radio: whispers and
   shouts addressed to the bridge are ignored.
-- Slot 2 on the bridge phone is locked to the radio channel, so the operator
-  hears the radio net locally and nothing can quietly retarget it.
+- On the bridge phone the radio channel is pinned to channel 1 or 2
+  (section 2), so the operator hears the radio net locally and nothing can
+  quietly retarget it.
 
 Channel links and similar audience widening are prevented by the server
 configuration above, not policed by the app.
@@ -302,43 +339,62 @@ rules restrict network-linked transmit default to receive only.
   the bridge.
 - Status the operator can see at a glance: bridge on/off, USB cable present,
   server connected, squelch open, keyed, time-out remaining, last ID.
-- Slot 2 shows the Radio channel with a bridge badge while running; the
-  previous channel is restored when stopped.
+- The pinned channel (1 or 2) shows the Radio channel while running; the
+  displaced channel is restored when stopped.
+- Other XV users see the bridge's status (service, net, link state) through
+  the `__xv_radio` CoT detail; the Mumble user comment carries the same
+  metadata for server tooling.
 - Anything denied (receive-only profile, busy channel, unauthorized speaker)
   gives immediate on-screen and audible feedback.
 - Setup text and in-app strings stay short; field detail lives in the guide.
 
-## 11. Setup flow and operator guide (to write with Phase 3)
+## 11. Setup flow and operator guide
 
-1. Pick the service (sets defaults); enter the callsign if the service needs
-   one.
-2. Enable Developer options → Disable USB audio routing (XV verifies).
-3. Connect the cable; accept the USB prompt ("always").
-4. Set the cable's sensitivity dial to the documented position and confirm the
-   PTT LED behavior.
-5. Radio: set squelch so the speaker is silent between transmissions; set
-   output volume; place the cable away from the antenna (ferrite if needed).
-6. Select the Radio channel from the server's list; confirm the B-number.
-7. Receive test (squelch open/close), then a keyed transmit test with a spoken
-   ID.
-8. Placement guidance: edge of coverage or high ground with a solid data link.
+The Radio tab in XV settings is a summary (bridge switch, status, a one-line
+summary of the configuration, **Set up radio** and **Advanced audio**). Setup
+is a full-screen guided flow (`xv_radio_setup.xml`,
+`XvDropDownReceiver.showRadioSetup`); each step says what is missing before
+**Next** is allowed:
+
+1. **Connect the radio.** Live checks, refreshed every 1.5 s: cable found,
+   and Disable USB audio routing on (with a button that opens Developer
+   options). Accept the USB permission prompt with "always".
+2. **Radio.** Radio service (sets the transmit default and caution),
+   classifier, and the operator's call sign where the service needs one.
+3. **Channel.** The radio net (RF side: name, frequency or channel, tone;
+   informational, XV does not program the radio), the server channel picked
+   from the server's channel list (never typed), and which voice channel on
+   this phone carries it (channel 1 or 2).
+4. **Transmit.** Who can transmit (receive only, or authorized channel users,
+   limited by the service) and the longest transmission.
+5. **Advanced audio** (optional, reachable directly from the Radio tab):
+   noise reduction, auto gain, receive level, transmit drive.
+
+**Finish** turns the bridge on when nothing blocks it. Still to write for the
+operator guide: cable sensitivity dial position, radio squelch and volume,
+keeping the cable away from the antenna (ferrite if needed), a receive and
+keyed transmit test, and placement (edge of coverage or high ground with a
+solid data link).
 
 ## 12. Phases
 
 | Phase | Scope |
 |---|---|
 | 0 (done) | Hardware spike: exclusive USB, RX, TX, keep-alive PTT, measurements. |
-| 1 | Plugin integration of the USB driver (native), bridge session, **receive-only** bridge with local monitor, squelch, slot-2 lock, setup warning for the USB routing setting. Confirms process/permission model. |
-| 2 | Transmit: keyer, busy lockout, time-out, station ID, service profiles, transmit modes, identity/comment publishing. |
-| 3 | Setup flow, operator guide, README/hardware-tested update, troubleshooting. |
-| Later | Local direct TX path when the server is down; mesh fallback for the Radio channel; other interface cables. |
+| 1 (done) | Native USB driver in the voice service process, bridge Mumble session (`…B1`), receive with local monitor, squelch, channel pin, setup warning for the USB routing setting. |
+| 2 (done except station ID audio) | Keyer, busy lockout, time-out, service profiles, transmit modes, identity/comment publishing, CoT status, receive/transmit DSP. |
+| 3 (in progress) | Guided setup (done); operator guide, live end-to-end validation, README hardware-tested update, troubleshooting (open). |
+| Next | BTECH UV Pro class radios with full radio control (channel, frequency, power) mirrored to ATAK over CoT, behind the existing `RadioInterface` seam. |
+| Later | Local direct TX path when the server is down; mesh fallback for the Radio channel; other interface cables; audio mixer for radio plus channel audio. |
 
 ## 13. Remaining tests
 
 - RF near the cable: transmit with the cable beside the radio and antenna.
 - Radio speaker line while keyed (sidetone / muting).
 - Screen-off soak: one hour of monitor with battery measurement and Doze.
-- Process/permission inside ATAK (Phase 1 task one).
+- End-to-end receive and keyed transmit through the plugin with a live
+  radio and a real server radio channel.
+- Audibility of the receive DSP (noise reduction, auto gain) on real traffic.
 - Dial position sweep: thresholds and hold time versus dial setting.
 - Keep-alive level confirmed at the planned value (6 %) and a second radio/cable.
 

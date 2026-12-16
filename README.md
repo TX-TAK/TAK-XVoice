@@ -254,6 +254,26 @@ XV also adds:
   testing.** It stays off by default; there is a known bridge issue on
   congested networks under investigation. Do not rely on it
   operationally until it graduates.
+- **Radio bridge (EXPERIMENTAL — testing only)** — links one RF radio
+  into a Mumble channel through a USB audio interface cable with
+  audio-triggered PTT, so people outside cellular coverage who carry
+  only a radio can talk with people on XV. Off by default and
+  configured from a full-screen guided setup on the Radio tab: radio
+  service (FCC rule part, which sets the transmit default), call sign,
+  RF net, the server channel picked from the server's list, and which
+  voice channel on the bridge phone carries it (channel 1 or 2; it
+  stays pinned to that channel through swaps). The bridge runs as its
+  own Mumble session (`…B1`) and publishes its status over CoT and in
+  its Mumble comment. XV owns the cable exclusively through a native
+  USB driver, so no other phone audio can key the radio; receive audio
+  gets noise reduction and auto gain; transmit is receive only or open
+  to anyone the server lets speak in that channel, with a configurable
+  transmit time limit. Who may key the radio is decided by the server's
+  channel permissions. Requires Android's *Disable USB audio routing*
+  developer option. Automatic station ID is not implemented yet, and
+  the bridge has not been validated end to end on real event traffic,
+  so no cable or radio is listed under Hardware tested. Design:
+  [`docs/radio-bridge-design.md`](docs/radio-bridge-design.md).
 
 ## Roadmap
 
@@ -261,12 +281,15 @@ XV also adds:
   reconnect, BT stability across audio-plant edge cases, background
   behavior on locked phones. Field-validating the opt-in mesh-voice
   failover path against real event traffic before it graduates to on
-  by default.
+  by default. Field-validating the experimental radio bridge end to end
+  (live receive and keyed transmit) and adding automatic station ID.
 - **Next:** promote mesh-voice failover to a supported feature once
   validated; comms-plan import UX (QR scan / passphrase entry) and the
   discovered-channels picker; native ATAK Data Sync mission detection
   to drive the mission auto-channels feature without an external
-  broadcast; OpenMANET interop testing against live mesh hardware.
+  broadcast; OpenMANET interop testing against live mesh hardware;
+  radio bridge support for control-capable radios, with radio settings
+  mirrored to ATAK over CoT.
 - **Later:** additional curated hardware as devices are validated in
   the field, and NFC / data-package comms-plan carriers alongside the
   QR and passphrase forms.
