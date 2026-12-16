@@ -80,6 +80,7 @@ class MumbleSession(
             speakerSession: Long,
             sequence: Long,
             opusPayload: ByteArray,
+            target: Int,
         ) {}
 
         // VX-compatible private-call signaling carried in Mumble TextMessage.
@@ -1204,7 +1205,7 @@ class MumbleSession(
                 }
                 MumbleMessageType.UDP_TUNNEL -> {
                     val v = MumbleVoicePacket.parse(payload) ?: return
-                    listener.onVoice(v.session, v.sequence, v.opusPayload)
+                    listener.onVoice(v.session, v.sequence, v.opusPayload, v.target)
                 }
                 MumbleMessageType.CRYPT_SETUP -> {
                     // OCB key exchange for UDP voice; we run audio over TCP

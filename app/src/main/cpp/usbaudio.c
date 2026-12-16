@@ -269,6 +269,7 @@ static void *io_thread(void *arg) {
             }
         }
     }
+    if (e->running) mark_dead(e); /* ran out of URBs without being asked to stop */
     e->done = 1;
     return NULL;
 }
@@ -383,15 +384,19 @@ Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeStats(JNIEnv *env, jclass cla
     release_engine(e);
 }
 
-/* Stops streaming and frees everything. The fd stays owned by the caller. */
-JNIEXPORT void JNICALL
+/*
+ * Stops streaming and frees everything. The fd stays owned by the caller.
+ * Returns false if the I/O thread did not exit: it may still use the fd, so
+ * the caller must not close it.
+ */
+JNIEXPORT jboolean JNICALL
 Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeClose(JNIEnv *env, jclass clazz, jlong h) {
-    if (h < 1 || h > MAX_ENGINES) return;
+    if (h < 1 || h > MAX_ENGINES) return JNI_TRUE;
     pthread_mutex_lock(&g_engines_mu);
     engine_t *e = g_engines[h - 1];
     g_engines[h - 1] = NULL; /* no new call can find it */
     pthread_mutex_unlock(&g_engines_mu);
-    if (!e) return;
+    if (!e) return JNI_TRUE;
     e->running = 0;
     mark_dead(e); /* wakes any reader blocked in nativeRead */
     pthread_mutex_lock(&g_engines_mu);
@@ -408,7 +413,8 @@ Java_com_atakmap_android_xv_radio_usb_UsbIso_nativeClose(JNIEnv *env, jclass cla
     if (e->done) {
         pthread_join(e->th, NULL);
         free_engine(e);
-    } else {
-        LOGE("io thread did not stop; leaking engine rather than freeing live buffers");
+        return JNI_TRUE;
     }
+    LOGE("io thread did not stop; leaking engine rather than freeing live buffers");
+    return JNI_FALSE;
 }

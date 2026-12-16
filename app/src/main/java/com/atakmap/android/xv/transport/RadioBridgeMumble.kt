@@ -4,7 +4,6 @@ import android.util.Log
 import com.atakmap.android.xv.radio.BridgeContainment
 import com.atakmap.android.xv.radio.BridgeMeta
 import com.atakmap.android.xv.transport.mumble.MumbleSession
-import com.atakmap.android.xv.transport.mumble.MumbleVoicePacket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -52,6 +51,9 @@ class RadioBridgeMumble(
     private var lastTalkerFrameMs = 0L
 
     val currentVerdict: BridgeContainment.Verdict get() = verdict
+
+    /** Our Mumble session id while connected, else 0. */
+    val sessionId: Int get() = session?.takeIf { connected }?.ourSessionId() ?: 0
 
     fun start() {
         if (running) return
@@ -211,10 +213,14 @@ class RadioBridgeMumble(
             speakerSession: Long,
             sequence: Long,
             opusPayload: ByteArray,
+            target: Int,
         ) {
             val s = session ?: return
             if (speakerSession == s.ourSessionId().toLong()) return
-            if (!BridgeContainment.allowChannelToRadio(verdict, MumbleVoicePacket.TARGET_NORMAL_TALK)) return
+            if (!BridgeContainment.allowChannelToRadio(verdict, target)) return
+            // The verdict is recomputed off this thread; a move takes effect on the very next frame.
+            val radioId = s.channelIdByName(radioChannel())
+            if (radioId == null || channelBySession[s.ourSessionId()] != radioId) return
             val now = System.currentTimeMillis()
             if (activeTalker != 0L && activeTalker != speakerSession && now - lastTalkerFrameMs < TALKER_HOLD_MS) return
             activeTalker = speakerSession

@@ -316,11 +316,19 @@ class MumbleSessionDispatchTest {
         val opusSlot = slot<ByteArray>()
         s.dispatchForTest(MumbleMessageType.UDP_TUNNEL, frame)
         verify(exactly = 1) {
-            l.onVoice(capture(sessionSlot), capture(sequenceSlot), capture(opusSlot))
+            l.onVoice(capture(sessionSlot), capture(sequenceSlot), capture(opusSlot), 0)
         }
         assertEquals(5L, sessionSlot.captured)
         assertEquals(9L, sequenceSlot.captured)
         assertEquals(opus.toList(), opusSlot.captured.toList())
+    }
+
+    @Test
+    fun `UDP_TUNNEL passes a whisper target through to onVoice`() {
+        val l = mockk<MumbleSession.Listener>(relaxed = true)
+        val frame = byteArrayOf(0x82.toByte(), 0x05, 0x09, 0x01, 0x11) // type=4, target=2
+        session(l).dispatchForTest(MumbleMessageType.UDP_TUNNEL, frame)
+        verify(exactly = 1) { l.onVoice(5L, 9L, any(), 2) }
     }
 
     @Test
@@ -330,7 +338,7 @@ class MumbleSessionDispatchTest {
         // Truncated frame — parse returns null, dispatch should not
         // call onVoice and not throw.
         s.dispatchForTest(MumbleMessageType.UDP_TUNNEL, byteArrayOf(0x80.toByte()))
-        verify(exactly = 0) { l.onVoice(any(), any(), any()) }
+        verify(exactly = 0) { l.onVoice(any(), any(), any(), any()) }
     }
 
     // ============================================================

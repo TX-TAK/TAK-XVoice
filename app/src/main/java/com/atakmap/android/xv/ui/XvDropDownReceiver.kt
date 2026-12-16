@@ -34,6 +34,7 @@ import com.atakmap.android.xv.radio.RadioService
 import com.atakmap.android.xv.radio.ToneSpec
 import com.atakmap.android.xv.radio.TxConditioner
 import com.atakmap.android.xv.radio.TxMode
+import com.atakmap.android.xv.radio.usb.UsbAudioCable
 import com.atakmap.android.xv.transport.MumbleTransport
 import com.atakmap.android.xv.transport.SlotSharing
 import com.atakmap.android.xv.transport.multicast.MulticastGroupDerivation
@@ -3272,8 +3273,8 @@ class XvDropDownReceiver(
         }
 
         fun cableLines() {
-            val link = controller.radioBridgeLink()
-            val cableOk = link != BridgeLink.OFF && link != BridgeLink.NO_RADIO
+            // Asked of USB directly: the bridge link reads OFF until the bridge is switched on.
+            val cableOk = radioCablePluggedIn()
             root.findViewById<TextView>(R.id.xv_rs_cable_line).text =
                 if (cableOk) "✓  Cable found: USB audio" else "•  Cable not found yet. Plug in the USB audio cable."
             val routing = usbAudioRoutingDisabled()
@@ -3301,6 +3302,8 @@ class XvDropDownReceiver(
         fun missing(): String? {
             val c = controller.radioBridgeConfig()
             return when (step) {
+                // Without this Android plays phone audio into the cable, which keys the radio.
+                0 -> if (usbAudioRoutingDisabled() == false) "Turn on Disable USB audio routing first" else null
                 1 -> if (c.meta().missingStationId) "Enter your ${c.service.stationIdLabel.lowercase()}" else null
                 2 -> if (c.radioChannel.isBlank()) "Pick the server channel" else null
                 else -> null
@@ -3354,6 +3357,13 @@ class XvDropDownReceiver(
             } catch (t: Throwable) {
                 meshToast("Open Settings > Developer options on the phone.")
             }
+        }
+    }
+
+    private fun radioCablePluggedIn(): Boolean {
+        val usb = mapViewContext().getSystemService(Context.USB_SERVICE) as? android.hardware.usb.UsbManager ?: return false
+        return usb.deviceList.values.any {
+            it.vendorId == UsbAudioCable.DEFAULT_VENDOR_ID && it.productId == UsbAudioCable.DEFAULT_PRODUCT_ID
         }
     }
 
@@ -3510,9 +3520,9 @@ class XvDropDownReceiver(
         return { render() }
     }
 
-    // The Radio tab's channel picker: the server's channels the operator may
-    // join (never channel 1, which the bridge phone also uses). The saved
-    // channel stays visible and selected even when the server is not
+    // The radio setup's channel picker: the server's channels the operator may
+    // join, including the ones already on channel 1 or 2 (the pin moves them
+    // as needed). The saved channel stays visible and selected even when the server is not
     // connected or no longer lists it, so a disconnect never silently
     // clears the setting.
     private fun renderRadioChannelPicker(
@@ -3521,14 +3531,12 @@ class XvDropDownReceiver(
         saved: String,
         onPick: (String) -> Unit,
     ) {
-        val primary = controller.currentChannelName()
         val unauthorized = com.atakmap.android.xv.transport.mumble.MumbleSession.ChannelInfo.Participation.UNAUTHORIZED
         val server =
             controller
                 .availableChannels()
                 .filter { it.participation != unauthorized && it.parentId >= 0 }
                 .map { it.name }
-                .filterNot { it.equals(primary, ignoreCase = true) }
                 .sortedBy { it.lowercase() }
         val offline = server.isEmpty()
         val items = ArrayList<String>()

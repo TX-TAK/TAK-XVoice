@@ -47,9 +47,12 @@ class Keyer(
      * @param wantTx there is speech to send (a talker is active or frames are queued).
      * @param canKey the bridge is allowed to start a transmission now (squelch
      *   closed, service profile and server permit it). Only consulted when idle.
+     * @param talking channel audio is still arriving, even if none is queued. A
+     *   time-out stays latched until this goes false, so emptying the queue on a
+     *   time-out does not look like the talker letting go.
      */
-    fun step(nowMs: Long, wantTx: Boolean, canKey: Boolean): Output {
-        if (timedOut && !wantTx) timedOut = false
+    fun step(nowMs: Long, wantTx: Boolean, canKey: Boolean, talking: Boolean = wantTx): Output {
+        if (timedOut && !wantTx && !talking) timedOut = false
         when (state) {
             State.IDLE ->
                 if (wantTx && canKey && !timedOut) {
@@ -76,6 +79,11 @@ class Keyer(
                 }
             State.TAIL ->
                 when {
+                    wantTx && nowMs - keyedAt >= timeoutMs -> {
+                        timedOut = true
+                        state = State.RELEASING
+                        since = nowMs
+                    }
                     wantTx && !timedOut && nowMs - keyedAt < timeoutMs -> {
                         state = State.SPEAKING
                         since = nowMs

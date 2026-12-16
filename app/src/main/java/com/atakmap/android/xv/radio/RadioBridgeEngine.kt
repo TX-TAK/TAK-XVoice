@@ -11,6 +11,9 @@ import com.atakmap.android.xv.audio.OpusEncoder
  *
  * Threading: [onRxAudio] runs on the radio's receive thread; [submitTxOpus]
  * on the caller's thread; [tick] on one pump thread, every few milliseconds.
+ * Squelch, keyer and link state are shared by the first and last, and are
+ * guarded by one lock so "is the radio receiving" and "may we key" cannot
+ * interleave.
  */
 class RadioBridgeEngine(
     private val radio: RadioInterface,
@@ -32,6 +35,7 @@ class RadioBridgeEngine(
     }
 
     private val frame = encoder.frameSamples
+    private val stateLock = Any()
     private val keyer = Keyer(timeoutMs = txTimeoutMs)
     private val tone = KeepAliveTone()
     private val squelch = Squelch()
@@ -61,20 +65,22 @@ class RadioBridgeEngine(
 
     private val txQueue = ArrayDeque<ShortArray>()
     private var txTalkerDone = false
+    private var lastTxFrameMs: Long? = null
     private var lastLink: BridgeLink? = null
 
     override fun onLinkChanged(
         up: Boolean,
         reason: String?,
-    ) {
-        radioUp = up
-        if (!up) {
-            if (rxOpen) endRx()
-            synchronized(txQueue) { txQueue.clear() }
-            keyer.reset()
+    ): Unit =
+        synchronized(stateLock) {
+            radioUp = up
+            if (!up) {
+                if (rxOpen) endRx()
+                synchronized(txQueue) { txQueue.clear() }
+                keyer.reset()
+            }
+            publish(reason)
         }
-        publish(reason)
-    }
 
     // ---- Radio -> channel ----
 
@@ -90,7 +96,7 @@ class RadioBridgeEngine(
             i += take
             if (accN == frame) {
                 accN = 0
-                rxFrame(acc)
+                synchronized(stateLock) { rxFrame(acc) }
             }
         }
     }
@@ -143,6 +149,7 @@ class RadioBridgeEngine(
         if (pcm.size < frame) return
         synchronized(txQueue) {
             txTalkerDone = false
+            lastTxFrameMs = clock()
             for (off in 0 until pcm.size / frame) {
                 if (txQueue.size >= MAX_QUEUED_FRAMES) txQueue.removeFirst()
                 txQueue.addLast(pcm.copyOfRange(off * frame, off * frame + frame))
@@ -151,12 +158,17 @@ class RadioBridgeEngine(
     }
 
     /** Advance the keyer and feed the radio. Call every few milliseconds from one thread. */
-    fun tick() {
+    fun tick(): Unit = synchronized(stateLock) {
         if (!radioUp) return
         val now = clock()
-        val queued = synchronized(txQueue) { txQueue.isNotEmpty() }
+        var queued = false
+        var talking = false
+        synchronized(txQueue) {
+            queued = txQueue.isNotEmpty()
+            talking = lastTxFrameMs?.let { now - it < TALKER_GAP_MS } == true
+        }
         val busy = rxOpen
-        val out = keyer.step(now, wantTx = queued, canKey = !busy)
+        val out = keyer.step(now, wantTx = queued, canKey = !busy, talking = talking)
         rxDeaf = out.rxDeaf
         if (out.timedOut || (keyer.state == Keyer.State.IDLE && queued && busy)) {
             // Cut by the time limit, or the channel is busy so this speech cannot go out: do not send it late.
@@ -201,5 +213,8 @@ class RadioBridgeEngine(
         private const val MAX_QUEUED_FRAMES = 300 // 3 s
         private const val TARGET_BUFFER_SAMPLES = 2400 // 50 ms ahead of the device
         private const val MAX_FRAMES_PER_TICK = 8
+
+        // Silence from the channel this long counts as the talker letting go.
+        private const val TALKER_GAP_MS = 600L
     }
 }

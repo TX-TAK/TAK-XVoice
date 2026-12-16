@@ -53,7 +53,8 @@ internal object UsbIso {
         out: LongArray,
     )
 
-    external fun nativeClose(handle: Long)
+    /** False if the I/O thread did not exit; the file descriptor must then stay open. */
+    external fun nativeClose(handle: Long): Boolean
 
     /** Bytes per 1 ms OUT packet at 48 kHz for [channels] 16-bit channels. */
     fun outPacketBytes(channels: Int): Int = 48 * channels * 2

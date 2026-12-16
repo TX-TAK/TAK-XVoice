@@ -3787,8 +3787,17 @@ class XvMapComponent : AbstractMapComponent() {
     // lock, the CoT status and the service-side bridge.
     private fun applyRadioBridgeConfig(cfg: RadioBridgeConfig) {
         val before = settings.persistedRadioBridge()
+        // Channels only move when the pin itself changed: an unrelated edit must
+        // not undo a swap of channels 1 and 2.
+        val pinChanged =
+            before.enabled != cfg.enabled || before.radioChannel != cfg.radioChannel || before.radioSlot != cfg.radioSlot
+        if (pinChanged && cfg.enabled && mumbleTransport()?.isInPrivateCall() == true) {
+            toastOnMain("Finish the private call before changing the radio channel")
+            dropDown?.refreshNow()
+            return
+        }
         settings.persistRadioBridge(cfg)
-        reconcileRadioPin(before, cfg)
+        if (pinChanged) reconcileRadioPin(before, cfg)
         radioCotPublisher?.setStatus(currentRadioCotStatus())
         applyRadioBridgeService()
         applyRadioBridgeMumble()
@@ -3852,6 +3861,8 @@ class XvMapComponent : AbstractMapComponent() {
             return
         }
         if (current != null) {
+            // A reconnect builds a new transport, which needs to be told our session id again.
+            mumbleTransport()?.setBridgeSessionId(current.sessionId)
             current.refresh()
             return
         }
@@ -3866,7 +3877,7 @@ class XvMapComponent : AbstractMapComponent() {
                 deviceUid = mumble.deviceUid,
                 radioChannel = { settings.persistedRadioBridge().radioChannel },
                 meta = { settings.persistedRadioBridge().meta() },
-                onChannelAudio = { opus -> voiceClient?.ifBound { it.radioBridgeTxOpus(opus) } },
+                onChannelAudio = { opus -> voiceClient?.ifBoundNow { it.radioBridgeTxOpus(opus) } },
                 onState = { v ->
                     radioServerOk = v == com.atakmap.android.xv.radio.BridgeContainment.Verdict.OK
                     Log.i(TAG, "radio bridge server state: $v")

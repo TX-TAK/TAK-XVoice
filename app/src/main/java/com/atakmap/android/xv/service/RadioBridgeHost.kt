@@ -11,6 +11,7 @@ import com.atakmap.android.xv.radio.RadioBridgeEngine
 import com.atakmap.android.xv.radio.TxConditioner
 import com.atakmap.android.xv.radio.TxMode
 import com.atakmap.android.xv.radio.usb.UsbAudioCable
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Runs the radio bridge in the voice service process: owns the USB cable (USB
@@ -28,7 +29,8 @@ class RadioBridgeHost(
     private var engine: RadioBridgeEngine? = null
     private var pump: Thread? = null
 
-    @Volatile private var running = false
+    // One token per run, so a pump from an earlier start cannot be revived by the next one.
+    private var running = AtomicBoolean(false)
 
     @Volatile private var rxPct = RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT
 
@@ -86,11 +88,12 @@ class RadioBridgeHost(
         e.setLevels(rxPct, txPct, agc, nr)
         cable = c
         engine = e
-        running = true
+        val run = AtomicBoolean(true)
+        running = run
         pump =
             Thread({
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-                while (running) {
+                while (run.get()) {
                     try {
                         e.tick()
                     } catch (t: Throwable) {
@@ -108,8 +111,15 @@ class RadioBridgeHost(
 
     @Synchronized
     fun stop() {
-        running = false
-        pump?.interrupt()
+        running.set(false)
+        pump?.let {
+            it.interrupt()
+            try {
+                it.join(PUMP_JOIN_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
         pump = null
         cable?.close()
         cable = null
@@ -123,5 +133,6 @@ class RadioBridgeHost(
     private companion object {
         const val TAG = "XvRadioBridgeHost"
         const val TICK_MS = 5L
+        const val PUMP_JOIN_MS = 500L
     }
 }

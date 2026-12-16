@@ -86,6 +86,7 @@ class UsbAudioCable(
 
     private fun openLocked(l: RadioInterface.Listener): Boolean {
         synchronized(lock) {
+            if (listener == null) return false // closed while a USB broadcast was in flight
             if (handle != 0L) return true
             if (!UsbIso.available()) return fail("USB audio engine unavailable on this device")
             val dev =
@@ -193,7 +194,7 @@ class UsbAudioCable(
     }
 
     override fun close() {
-        listener = null
+        synchronized(lock) { listener = null }
         teardown()
         unregisterReceiver()
     }
@@ -213,14 +214,19 @@ class UsbAudioCable(
             alts = activeAlts
             activeAlts = emptyList()
         }
-        if (h != 0L) UsbIso.nativeClose(h)
+        val ioStopped = h == 0L || UsbIso.nativeClose(h)
         rxThread?.takeIf { it !== Thread.currentThread() }?.join(500)
         rxThread = null
         if (c != null) {
             // Back to the idle alt setting so the radio un-keys, then give the device back.
             alts.forEach { a -> ifaces.firstOrNull { it.id == a.id }?.let { c.setInterface(it) } }
-            ifaces.forEach { c.releaseInterface(it) }
-            c.close()
+            if (ioStopped) {
+                ifaces.forEach { c.releaseInterface(it) }
+                c.close()
+            } else {
+                // The I/O thread may still issue ioctls on this fd; closing it could hand the number to someone else.
+                Log.e(TAG, "USB I/O thread still running; leaving the connection open")
+            }
         }
     }
 

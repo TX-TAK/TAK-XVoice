@@ -366,6 +366,19 @@ class XvVoiceClient(
         }
     }
 
+    /**
+     * Fire-and-forget call, dropped if the binder isn't ready. For calls that
+     * must never run late, such as audio bound for a radio transmitter.
+     */
+    fun ifBoundNow(action: (IXvVoice) -> Unit) {
+        val v = voice ?: return
+        try {
+            action(v)
+        } catch (t: Throwable) {
+            Log.w(TAG, "ifBoundNow action threw", t)
+        }
+    }
+
     /** Fire-and-forget call, queued if the binder isn't ready yet. */
     fun ifBound(action: (IXvVoice) -> Unit) {
         val v = voice

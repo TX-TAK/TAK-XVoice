@@ -97,4 +97,31 @@ class KeyerTest {
         assertEquals(Keyer.State.IDLE, k.state)
         assertFalse(k.step(1, wantTx = false, canKey = true).rxDeaf)
     }
+
+    @Test
+    fun `time-out stays latched while the talker keeps talking with an empty queue`() {
+        val k = Keyer(timeoutMs = 1_000)
+        k.step(0, wantTx = true, canKey = true)
+        k.step(400, wantTx = true, canKey = true)
+        assertTrue(k.step(1_000, wantTx = true, canKey = true).timedOut)
+        var now = 1_000L
+        while (now < 6_000) {
+            now += 20
+            val out = k.step(now, wantTx = false, canKey = true, talking = true)
+            assertTrue(out.timedOut)
+            assertTrue(out.state != Keyer.State.PREROLL && out.state != Keyer.State.SPEAKING)
+        }
+        assertFalse(k.step(now + 20, wantTx = false, canKey = true, talking = false).timedOut)
+    }
+
+    @Test
+    fun `time-out fires when the limit expires during the tail`() {
+        val k = Keyer(timeoutMs = 1_000)
+        k.step(0, wantTx = true, canKey = true)
+        k.step(400, wantTx = true, canKey = true)
+        assertTrue(k.step(900, wantTx = false, canKey = true).state == Keyer.State.TAIL)
+        val out = k.step(1_050, wantTx = true, canKey = true)
+        assertTrue(out.timedOut)
+        assertTrue(out.state == Keyer.State.RELEASING)
+    }
 }
