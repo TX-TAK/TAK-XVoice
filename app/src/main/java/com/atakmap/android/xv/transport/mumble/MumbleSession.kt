@@ -80,6 +80,7 @@ class MumbleSession(
             speakerSession: Long,
             sequence: Long,
             opusPayload: ByteArray,
+            target: Int,
         ) {}
 
         // VX-compatible private-call signaling carried in Mumble TextMessage.
@@ -825,6 +826,11 @@ class MumbleSession(
     // (verified — DhirenTablet had comment='' until moved). XV publishes
     // unconditionally right after ServerSync to avoid that race.
     private fun publishCommentBeacon() {
+        val override = commentOverride
+        if (override != null) {
+            sendComment(override)
+            return
+        }
         if (vxCompat == VxCompat.OFF) return
         val uid = deviceUid
         if (uid.isNullOrBlank()) {
@@ -846,6 +852,31 @@ class MumbleSession(
             sendMessage(MumbleMessageType.USER_STATE, u)
         } catch (t: Throwable) {
             Log.w(TAG, "publishCommentBeacon send failed", t)
+        }
+    }
+
+    // A session that is not an ordinary voice slot (the radio bridge) publishes
+    // its own comment instead of the ATAK device UID. Set before connect() or
+    // at any time after ServerSync.
+    @Volatile private var commentOverride: String? = null
+
+    fun setComment(text: String) {
+        commentOverride = text
+        if (ourSession != 0) sendComment(text)
+    }
+
+    private fun sendComment(text: String) {
+        if (ourSession == 0) return
+        val u =
+            MumbleProto.UserState
+                .newBuilder()
+                .setSession(ourSession)
+                .setComment(text)
+                .build()
+        try {
+            sendMessage(MumbleMessageType.USER_STATE, u)
+        } catch (t: Throwable) {
+            Log.w(TAG, "comment send failed", t)
         }
     }
 
@@ -1174,7 +1205,7 @@ class MumbleSession(
                 }
                 MumbleMessageType.UDP_TUNNEL -> {
                     val v = MumbleVoicePacket.parse(payload) ?: return
-                    listener.onVoice(v.session, v.sequence, v.opusPayload)
+                    listener.onVoice(v.session, v.sequence, v.opusPayload, v.target)
                 }
                 MumbleMessageType.CRYPT_SETUP -> {
                     // OCB key exchange for UDP voice; we run audio over TCP

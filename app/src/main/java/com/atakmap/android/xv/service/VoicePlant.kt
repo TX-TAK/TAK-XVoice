@@ -2388,6 +2388,20 @@ class VoicePlant(
         }
     }
 
+    /** Radio-bridge local monitor: radio audio heard on this phone. Dropped during a phone call like any channel RX. */
+    fun playMonitorPcm(
+        pcm: ShortArray,
+        n: Int,
+    ) {
+        if (phoneCallActiveCached()) return
+        // Radio-only listening has no PTT press to pick the output for it, and
+        // voice-communication audio defaults to the earpiece: choose the
+        // operator's route (speaker, headset...) when a burst starts.
+        if (!audioPlayback.isActive()) applyNoScoCommDeviceForCurrentRoute()
+        audioPlayback.playPcm(pcm.copyOf(n))
+        lastRxPlaybackElapsedMs = android.os.SystemClock.elapsedRealtime()
+    }
+
     // ---- Lifecycle ----
 
     fun shutdown() {

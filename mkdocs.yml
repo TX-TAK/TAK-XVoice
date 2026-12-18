@@ -56,6 +56,7 @@ markdown_extensions:
 exclude_docs: |
   mesh-voice-backlog.md
   multi-server-keying-migration.md
+  radio-bridge-design.md
   reviews/
 
 nav:

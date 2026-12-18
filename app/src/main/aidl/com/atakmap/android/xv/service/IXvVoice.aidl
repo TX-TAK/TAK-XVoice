@@ -181,4 +181,17 @@ interface IXvVoice {
     // A Bluetooth speaker-mic / headset is the voice (HFP) route. Settings
     // shows Low latency mode only then. Appended last (transaction order).
     boolean isBluetoothVoiceRoute();
+
+    // Radio bridge (USB audio cable to an RF radio), appended last.
+    // The service owns the cable and audio engine; Opus crosses this
+    // boundary: radio audio out via IXvVoiceListener.onRadioRxOpus, channel
+    // audio in via radioBridgeTxOpus (an empty array = talker stopped).
+    // [txModeWire] is the effective TX mode ("off" = receive only).
+    void radioBridgeStart(String txModeWire, int txTimeoutMs);
+    void radioBridgeStop();
+    void radioBridgeTxOpus(in byte[] opus);
+
+    // Receive level and transmit drive in percent, plus auto gain and noise
+    // reduction (v8, appended last).
+    void radioBridgeSetLevels(int rxPct, int txPct, boolean autoGain, boolean noiseReduction);
 }

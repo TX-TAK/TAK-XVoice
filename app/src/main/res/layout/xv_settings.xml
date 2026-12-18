@@ -63,6 +63,11 @@
             android:id="@+id/xv_tab_mesh"
             style="@style/XV.Tab"
             android:text="Mesh" />
+
+        <Button
+            android:id="@+id/xv_tab_radio"
+            style="@style/XV.Tab"
+            android:text="Radio" />
     </LinearLayout>
 
     <ScrollView
@@ -948,6 +953,91 @@
                         style="@style/XV.CaptionBlock"
                         android:text="Erases every mesh channel key and setting from this device. Use if the device may be lost or compromised. Can't be undone." />
                 </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp" />
+            </LinearLayout>
+
+            <!-- ============================================================
+                 Radio: bridges an RF radio (USB audio cable) into a Mumble
+                 channel as its own background session (suffix B1). Only the
+                 phone wired to the radio uses this. The metadata below is
+                 published in the bridge's Mumble user comment so server
+                 tooling can tag and restrict it; XV does not enforce
+                 server-side permissions.
+                 ============================================================ -->
+            <LinearLayout
+                android:id="@+id/xv_section_radio"
+                style="@style/XV.Page"
+                android:visibility="gone">
+
+                <LinearLayout
+                    style="@style/XV.Card"
+                    android:layout_marginTop="0dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/xv_label_radio_bridge"
+                            style="@style/XV.Row.Label"
+                            android:labelFor="@+id/xv_switch_radio_bridge"
+                            android:text="Radio bridge"
+                            android:textStyle="bold" />
+
+                        <Switch
+                            android:id="@+id/xv_switch_radio_bridge"
+                            style="@style/XV.Switch" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/XV.Text.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Links a radio on a USB audio cable to a voice channel for people outside cellular coverage. Use on the one phone connected to the radio." />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/xv_settings_radio_status"
+                    style="@style/XV.Text.Status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="32dp"
+                    android:text="Radio bridge is off" />
+
+                <TextView
+                    android:id="@+id/xv_settings_radio_warning"
+                    style="@style/XV.CaptionBlock"
+                    android:textColor="@color/xv_text"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    style="@style/XV.Card">
+
+                    <TextView
+                        android:id="@+id/xv_radio_summary"
+                        style="@style/XV.Text.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="4dp"
+                        android:text="" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/xv_btn_radio_setup"
+                    style="@style/XV.Button"
+                    android:text="Set up radio" />
+
+                <Button
+                    android:id="@+id/xv_btn_radio_advanced"
+                    style="@style/XV.Button"
+                    android:text="Advanced audio" />
 
                 <View
                     android:layout_width="match_parent"

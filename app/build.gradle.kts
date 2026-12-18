@@ -133,6 +133,17 @@ android {
     // need a value AGP can find on disk.
     ndkVersion = "25.1.8937393"
 
+    // One small native library (usbaudio.c): isochronous USB audio over
+    // usbfs for the radio-bridge cable. Built from source with the pinned
+    // NDK; no prebuilt binaries and no libusb. 16 KB page alignment is set
+    // in CMakeLists.txt.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     defaultConfig {
         // ATAK CIV's plugin loader only surfaces plugins under the
         // com.atakmap.android.* namespace.
@@ -147,6 +158,12 @@ android {
         // plugin sync.
         versionCode = 36
         versionName = "1.1.6"
+
+        // Only the ABIs ATAK itself ships for; the radio-bridge native
+        // library is built for these.
+        ndk {
+            abiFilters += setOf("arm64-v8a", "armeabi-v7a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

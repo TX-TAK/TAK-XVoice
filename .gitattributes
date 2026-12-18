@@ -1,0 +1,2 @@
+# Keep throwaway spikes out of `git archive` output (the TPP source zip).
+spikes/ export-ignore

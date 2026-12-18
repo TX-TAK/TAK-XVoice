@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
@@ -26,6 +27,14 @@ import com.atakmap.android.xv.R
 import com.atakmap.android.xv.aina.AinaDeviceInfo
 import com.atakmap.android.xv.audio.OutputRoute
 import com.atakmap.android.xv.audio.TptTone
+import com.atakmap.android.xv.radio.BridgeLink
+import com.atakmap.android.xv.radio.RadioBridgeConfig
+import com.atakmap.android.xv.radio.RadioBridgeStatus
+import com.atakmap.android.xv.radio.RadioService
+import com.atakmap.android.xv.radio.ToneSpec
+import com.atakmap.android.xv.radio.TxConditioner
+import com.atakmap.android.xv.radio.TxMode
+import com.atakmap.android.xv.radio.usb.UsbAudioCable
 import com.atakmap.android.xv.transport.MumbleTransport
 import com.atakmap.android.xv.transport.SlotSharing
 import com.atakmap.android.xv.transport.multicast.MulticastGroupDerivation
@@ -427,6 +436,14 @@ class XvDropDownReceiver(
         fun meshVoiceEnabled(): Boolean
 
         fun setMeshVoiceEnabled(enabled: Boolean)
+
+        // Radio bridge (RF radio on a USB audio cable). Defaults keep
+        // other Controller implementations source-compatible.
+        fun radioBridgeConfig(): RadioBridgeConfig = RadioBridgeConfig()
+
+        fun setRadioBridgeConfig(cfg: RadioBridgeConfig) {}
+
+        fun radioBridgeLink(): BridgeLink = BridgeLink.OFF
 
         // Mission auto-channels: the operator's active ATAK Data Sync
         // mission drives the primary voice channel (name derived from
@@ -1189,6 +1206,27 @@ class XvDropDownReceiver(
         }
     }
 
+    // Radio-bridge line: hidden unless the bridge is enabled here. Severity
+    // maps to the brand semantics (OK green, active honey, warn red).
+    private fun renderRadioStatus(v: View) {
+        val tv = v.findViewById<TextView>(R.id.xv_radio_status) ?: return
+        val st = RadioBridgeStatus.compute(controller.radioBridgeConfig(), controller.radioBridgeLink(), usbAudioRoutingDisabled())
+        if (!st.visible) {
+            tv.visibility = View.GONE
+            return
+        }
+        val color =
+            when (st.severity) {
+                RadioBridgeStatus.Severity.OK -> R.color.xv_ok
+                RadioBridgeStatus.Severity.ACTIVE -> R.color.xv_accent
+                RadioBridgeStatus.Severity.WARN -> R.color.xv_warn
+                RadioBridgeStatus.Severity.NEUTRAL -> R.color.xv_text_dim
+            }
+        tv.visibility = View.VISIBLE
+        tv.text = st.chip + "\n" + (st.warning ?: st.detail)
+        tv.setTextColor(pluginContext.resources.getColor(color, null))
+    }
+
     private fun refreshMain() {
         val v = mainView ?: return
         // In-call escape bar — surfaces above everything else when a
@@ -1254,6 +1292,8 @@ class XvDropDownReceiver(
             meshStatusView.setTypeface(null, if (mesh.cleartext) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             meshStatusView.setOnLongClickListener(null)
         }
+
+        renderRadioStatus(v)
 
         // Channel rows. One row per slot: hex badge · name + who's
         // talking · PTT. Slot 0 always renders (channel 1 is never
@@ -2565,6 +2605,7 @@ class XvDropDownReceiver(
         wireSettingsTabs(v)
         wireTxRxSection(v)
         wireMeshSection(v)
+        wireRadioSection(v)
         wirePreferencesSection(v)
         wireBtOffBanner(v)
         renderInputHealthChips(v)
@@ -2943,17 +2984,27 @@ class XvDropDownReceiver(
         refresh()
     }
 
+    // Repaints the Radio tab (channel list, status) when it is shown.
+    private var radioSectionRefresh: (() -> Unit)? = null
+
     private fun wireSettingsTabs(v: View) {
-        // Order matches the tab strip: Devices | TX/RX | Server | Mesh.
+        // Order matches the tab strip: Devices | TX/RX | Server | Mesh | Radio.
         val tabs =
-            listOf(R.id.xv_tab_devices, R.id.xv_tab_txrx, R.id.xv_tab_server, R.id.xv_tab_mesh)
+            listOf(R.id.xv_tab_devices, R.id.xv_tab_txrx, R.id.xv_tab_server, R.id.xv_tab_mesh, R.id.xv_tab_radio)
                 .map { v.findViewById<Button>(it) }
         val sections =
-            listOf(R.id.xv_section_devices, R.id.xv_section_txrx, R.id.xv_section_server, R.id.xv_section_mesh)
+            listOf(
+                R.id.xv_section_devices,
+                R.id.xv_section_txrx,
+                R.id.xv_section_server,
+                R.id.xv_section_mesh,
+                R.id.xv_section_radio,
+            )
                 .map { v.findViewById<View>(it) }
         val res = pluginContext.resources
 
         fun select(idx: Int) {
+            if (idx == sections.lastIndex) radioSectionRefresh?.invoke()
             sections.forEachIndexed { i, s -> s.visibility = if (i == idx) View.VISIBLE else View.GONE }
             tabs.forEachIndexed { i, b ->
                 val on = i == idx
@@ -3143,6 +3194,399 @@ class XvDropDownReceiver(
     // offline channel list. Everything here works with no TAK server.
     // Mesh voice + mission auto-channels moved off the TX/RX tab so the
     // server-less feature set has one coherent home.
+    // Radio tab: configure the RF radio bridge. Every edit persists
+    // immediately through the Controller; the status line is recomputed
+    // by the same pure policy the main panel uses.
+    // Radio tab: switch, live status and a short summary of the setup; the
+    // setup itself is the full-screen flow in showRadioSetup.
+    private fun wireRadioSection(v: View) {
+        val sw = v.findViewById<Switch>(R.id.xv_switch_radio_bridge)
+        val setupBtn = v.findViewById<Button>(R.id.xv_btn_radio_setup)
+        var rendering = false
+
+        fun render() {
+            rendering = true
+            val c = controller.radioBridgeConfig()
+            sw.isChecked = c.enabled
+            val st = RadioBridgeStatus.compute(c, controller.radioBridgeLink(), usbAudioRoutingDisabled())
+            v.findViewById<TextView>(R.id.xv_settings_radio_status).text =
+                if (st.visible) st.chip + "  ·  " + st.detail else "Radio bridge is off"
+            v.findViewById<TextView>(R.id.xv_settings_radio_warning).apply {
+                text = st.warning.orEmpty()
+                visibility = if (st.warning != null) View.VISIBLE else View.GONE
+            }
+            val blocker = c.blocker()
+            val netLine =
+                c.netName.takeIf { it.isNotBlank() }?.let { net ->
+                    val freq = c.channelLabel.takeIf { it.isNotBlank() }
+                    "Net: $net" + if (freq != null) " · $freq" else ""
+                }
+            val unset = c.radioChannel.isBlank() && c.stationId.isBlank() && c.netName.isBlank()
+            v.findViewById<TextView>(R.id.xv_radio_summary).text =
+                if (unset) {
+                    "Not set up yet. Setup takes four short steps: cable, radio, channel, transmit."
+                } else {
+                    listOfNotNull(
+                        "Radio: " + c.service.label + (c.stationId.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                        netLine,
+                        "Server channel: " + c.radioChannel.ifBlank { "not chosen" } + " (on channel ${c.radioSlot})",
+                        "Transmit: " + c.service.effectiveTx(c.txMode).label,
+                        blocker?.let { "Needs: $it" },
+                    ).joinToString("\n")
+                }
+            setupBtn.text = if (unset) "Set up radio" else "Edit setup"
+            rendering = false
+        }
+
+        sw.setOnCheckedChangeListener { _, on ->
+            if (!rendering) {
+                controller.setRadioBridgeConfig(controller.radioBridgeConfig().copy(enabled = on))
+                render()
+            }
+        }
+        setupBtn.setOnClickListener { showRadioSetup(0) }
+        v.findViewById<Button>(R.id.xv_btn_radio_advanced).setOnClickListener { showRadioSetup(4) }
+        radioSectionRefresh = { render() }
+        render()
+    }
+
+    // Full-screen radio setup: steps 1-4 are the required flow, step 5
+    // (index 4) is Advanced audio, opened straight from the summary.
+    private fun showRadioSetup(startStep: Int) {
+        val root = LayoutInflater.from(pluginContext).inflate(R.layout.xv_radio_setup, null)
+        val dialog =
+            android.app.Dialog(mapViewContext(), android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(root)
+        val advancedOnly = startStep == 4
+        val steps =
+            listOf(R.id.xv_rs_step1, R.id.xv_rs_step2, R.id.xv_rs_step3, R.id.xv_rs_step4, R.id.xv_rs_step5)
+        val last = if (advancedOnly) 4 else 3
+        var step = startStep
+        val repaint = wireRadioFields(root)
+        val error = root.findViewById<TextView>(R.id.xv_rs_error)
+        val back = root.findViewById<Button>(R.id.xv_rs_back)
+        val next = root.findViewById<Button>(R.id.xv_rs_next)
+        root.findViewById<Button>(R.id.xv_rs_close).apply {
+            text = "‹"
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        fun cableLines() {
+            // Asked of USB directly: the bridge link reads OFF until the bridge is switched on.
+            val cableOk = radioCablePluggedIn()
+            root.findViewById<TextView>(R.id.xv_rs_cable_line).text =
+                if (cableOk) "✓  Cable found: USB audio" else "•  Cable not found yet. Plug in the USB audio cable."
+            val routing = usbAudioRoutingDisabled()
+            root.findViewById<TextView>(R.id.xv_rs_routing_line).text =
+                when (routing) {
+                    true -> "✓  Disable USB audio routing is on"
+                    false -> "!  Turn on Disable USB audio routing, then replug the cable"
+                    null -> "•  Could not check Disable USB audio routing"
+                }
+            root.findViewById<View>(R.id.xv_rs_open_dev).visibility = if (routing == false) View.VISIBLE else View.GONE
+        }
+
+        fun show() {
+            steps.forEachIndexed { i, id -> root.findViewById<View>(id).visibility = if (i == step) View.VISIBLE else View.GONE }
+            root.findViewById<TextView>(R.id.xv_rs_step_label).text = if (advancedOnly) "" else "Step ${step + 1} of 4"
+            root.findViewById<TextView>(R.id.xv_rs_title).text = if (advancedOnly) "Advanced audio" else "Radio setup"
+            error.visibility = View.GONE
+            back.visibility = if (advancedOnly || step == 0) View.INVISIBLE else View.VISIBLE
+            next.text = if (step == last) (if (advancedOnly) "Done" else "Finish") else "Next"
+            if (step == 0) cableLines()
+            repaint()
+        }
+
+        // What must be filled in before leaving a step, or null.
+        fun missing(): String? {
+            val c = controller.radioBridgeConfig()
+            return when (step) {
+                // Without this Android plays phone audio into the cable, which keys the radio.
+                0 -> if (usbAudioRoutingDisabled() == false) "Turn on Disable USB audio routing first" else null
+                1 -> if (c.meta().missingStationId) "Enter your ${c.service.stationIdLabel.lowercase()}" else null
+                2 -> if (c.radioChannel.isBlank()) "Pick the server channel" else null
+                else -> null
+            }
+        }
+
+        back.setOnClickListener {
+            if (step > 0) {
+                step--
+                show()
+            }
+        }
+        next.setOnClickListener {
+            val problem = missing()
+            if (problem != null) {
+                error.text = problem
+                error.visibility = View.VISIBLE
+            } else if (step < last) {
+                step++
+                show()
+            } else {
+                if (!advancedOnly) {
+                    val c = controller.radioBridgeConfig()
+                    if (c.blocker() == null && !c.enabled) controller.setRadioBridgeConfig(c.copy(enabled = true))
+                }
+                dialog.dismiss()
+            }
+        }
+        // Keep the cable checks live while the dialog is up.
+        val ticker = Handler(Looper.getMainLooper())
+        val tick =
+            object : Runnable {
+                override fun run() {
+                    if (step == 0) cableLines()
+                    ticker.postDelayed(this, 1500)
+                }
+            }
+        ticker.postDelayed(tick, 1500)
+        dialog.setOnDismissListener {
+            ticker.removeCallbacks(tick)
+            radioSectionRefresh?.invoke()
+        }
+        show()
+        dialog.show()
+        root.findViewById<View>(R.id.xv_rs_open_dev).setOnClickListener {
+            try {
+                mapViewContext().startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (t: Throwable) {
+                meshToast("Open Settings > Developer options on the phone.")
+            }
+        }
+    }
+
+    private fun radioCablePluggedIn(): Boolean {
+        val usb = mapViewContext().getSystemService(Context.USB_SERVICE) as? android.hardware.usb.UsbManager ?: return false
+        return usb.deviceList.values.any {
+            it.vendorId == UsbAudioCable.DEFAULT_VENDOR_ID && it.productId == UsbAudioCable.DEFAULT_PRODUCT_ID
+        }
+    }
+
+    // Wires the radio setup fields found in [v]; returns the function that repaints them.
+    private fun wireRadioFields(v: View): () -> Unit {
+        val service = v.findViewById<Spinner>(R.id.xv_spinner_radio_service)
+        val klass = v.findViewById<Spinner>(R.id.xv_spinner_radio_class)
+        val tone = v.findViewById<Spinner>(R.id.xv_spinner_radio_tone)
+        val tx = v.findViewById<Spinner>(R.id.xv_spinner_radio_tx)
+        val station = v.findViewById<EditText>(R.id.xv_edit_radio_station)
+        val label = v.findViewById<EditText>(R.id.xv_edit_radio_label)
+        val net = v.findViewById<EditText>(R.id.xv_edit_radio_net)
+        val channelSp = v.findViewById<Spinner>(R.id.xv_spinner_radio_channel)
+        val services = RadioService.entries
+        var rendering = false
+
+        fun cfg() = controller.radioBridgeConfig()
+
+        fun update(change: (RadioBridgeConfig) -> RadioBridgeConfig) {
+            if (rendering) return
+            controller.setRadioBridgeConfig(change(cfg()))
+        }
+
+        fun toneChoices(c: RadioBridgeConfig): List<ToneSpec> =
+            buildList {
+                add(ToneSpec.None)
+                ToneSpec.CTCSS_HZ.forEach { add(ToneSpec.Ctcss(it)) }
+                if (c.tone is ToneSpec.Dcs) add(c.tone)
+            }
+
+        fun <T> bind(
+            sp: Spinner,
+            items: List<T>,
+            labelOf: (T) -> String,
+            selected: T,
+            onPick: (T) -> Unit,
+        ) {
+            sp.onItemSelectedListener = null
+            sp.adapter = ArrayAdapter(pluginContext, R.layout.xv_spinner_item, items.map(labelOf))
+            sp.setSelection(items.indexOf(selected).coerceAtLeast(0), false)
+            sp.onItemSelectedListener =
+                object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(
+                        parent: android.widget.AdapterView<*>?,
+                        view: View?,
+                        position: Int,
+                        id: Long,
+                    ) {
+                        val pick = items.getOrNull(position) ?: return
+                        if (pick != selected) onPick(pick)
+                    }
+
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                }
+        }
+
+        fun render() {
+            rendering = true
+            val c = cfg()
+            bind(service, services, { it.code + "  " + it.label }, c.service) { pick ->
+                update { it.copy(service = pick, radioClass = pick.defaultClass, txMode = pick.defaultTx) }
+                render()
+            }
+            bind(klass, c.service.classes, { it.label }, c.radioClass) { pick ->
+                update { it.copy(radioClass = pick) }
+                render()
+            }
+            bind(tone, toneChoices(c), { it.label }, c.tone) { pick -> update { it.copy(tone = pick) } }
+            val txChoices = TxMode.entries.filter { it <= c.service.maxTx }
+            bind(tx, txChoices, { it.label }, c.service.effectiveTx(c.txMode)) { pick ->
+                update { it.copy(txMode = pick) }
+                render()
+            }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_timeout),
+                RadioBridgeConfig.TX_TIMEOUT_CHOICES_SEC,
+                { "$it s" + if (it == RadioBridgeConfig.DEFAULT_TX_TIMEOUT_SEC) " (default)" else "" },
+                c.txTimeoutSec,
+            ) { pick -> update { it.copy(txTimeoutSec = pick) } }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_slot),
+                listOf(1, 2),
+                { "Channel $it (PTT $it)" },
+                c.radioSlot,
+            ) { pick -> update { it.copy(radioSlot = pick) } }
+            v.findViewById<Switch>(R.id.xv_switch_radio_agc).apply {
+                setOnCheckedChangeListener(null)
+                isChecked = c.autoGain
+                setOnCheckedChangeListener { _, on -> if (!rendering) update { it.copy(autoGain = on) } }
+            }
+            v.findViewById<Switch>(R.id.xv_switch_radio_nr).apply {
+                setOnCheckedChangeListener(null)
+                isChecked = c.noiseReduction
+                setOnCheckedChangeListener { _, on -> if (!rendering) update { it.copy(noiseReduction = on) } }
+            }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_rx_level),
+                RadioBridgeConfig.LEVEL_CHOICES_PCT,
+                { "$it%" + if (it == RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT) " (default)" else "" },
+                c.rxLevelPct,
+            ) { pick -> update { it.copy(rxLevelPct = pick) } }
+            bind(
+                v.findViewById<Spinner>(R.id.xv_spinner_radio_tx_level),
+                RadioBridgeConfig.LEVEL_CHOICES_PCT,
+                { "$it%" + if (it == TxConditioner.DEFAULT_LEVEL_PCT) " (default)" else "" },
+                c.txLevelPct,
+            ) { pick -> update { it.copy(txLevelPct = pick) } }
+            v.findViewById<TextView>(R.id.xv_label_radio_license).text =
+                "License: " + c.service.license.label + " · " + c.service.stationIdLabel + " " +
+                if (c.service.needsStationId) "required" else "optional"
+            station.hint = c.service.stationIdLabel
+            if (!station.hasFocus()) station.setText(c.stationId)
+            if (!label.hasFocus()) label.setText(c.channelLabel)
+            if (!net.hasFocus()) net.setText(c.netName)
+            renderRadioChannelPicker(v, channelSp, c.radioChannel) { name -> update { it.copy(radioChannel = name) } }
+            v.findViewById<TextView>(R.id.xv_label_radio_tx).text =
+                if (c.service.effectiveTx(c.txMode) == TxMode.OFF) {
+                    "This service is receive-only here: audio from the radio reaches the channel, nothing goes back out."
+                } else {
+                    "Anyone the server lets speak in this channel can key the radio. Who may speak is set by the server's permissions." +
+                        if (c.service == RadioService.P97) {
+                            ""
+                        } else {
+                            " Rules for this radio service may restrict linking a radio to other networks: check them before enabling."
+                        }
+                }
+            v.findViewById<TextView>(R.id.xv_label_radio_station).text =
+                if (c.meta().missingStationId) "Enter your ${c.service.stationIdLabel.lowercase()}" else ""
+            rendering = false
+        }
+
+        fun watch(
+            et: EditText,
+            apply: (RadioBridgeConfig, String) -> RadioBridgeConfig,
+        ) {
+            et.addTextChangedListener(
+                object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) = Unit
+
+                    override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) = Unit
+
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        if (rendering) return
+                        update { apply(it, s?.toString()?.trim().orEmpty()) }
+                    }
+                },
+            )
+            et.setOnFocusChangeListener { _, focused -> if (!focused) render() }
+        }
+        watch(station) { c, t -> c.copy(stationId = t) }
+        watch(label) { c, t -> c.copy(channelLabel = t) }
+        watch(net) { c, t -> c.copy(netName = t) }
+        render()
+        return { render() }
+    }
+
+    // The radio setup's channel picker: the server's channels the operator may
+    // join, including the ones already on channel 1 or 2 (the pin moves them
+    // as needed). The saved channel stays visible and selected even when the server is not
+    // connected or no longer lists it, so a disconnect never silently
+    // clears the setting.
+    private fun renderRadioChannelPicker(
+        v: View,
+        sp: Spinner,
+        saved: String,
+        onPick: (String) -> Unit,
+    ) {
+        val unauthorized = com.atakmap.android.xv.transport.mumble.MumbleSession.ChannelInfo.Participation.UNAUTHORIZED
+        val server =
+            controller
+                .availableChannels()
+                .filter { it.participation != unauthorized && it.parentId >= 0 }
+                .map { it.name }
+                .sortedBy { it.lowercase() }
+        val offline = server.isEmpty()
+        val items = ArrayList<String>()
+        items += ""
+        items += server
+        if (saved.isNotBlank() && server.none { it.equals(saved, ignoreCase = true) }) items += saved
+        val labels =
+            items.map {
+                when {
+                    it.isEmpty() -> "Choose a channel…"
+                    it !in server -> "$it (not on server)"
+                    else -> it
+                }
+            }
+        sp.onItemSelectedListener = null
+        sp.adapter = ArrayAdapter(pluginContext, R.layout.xv_spinner_item, labels)
+        sp.setSelection(items.indexOfFirst { it.equals(saved, ignoreCase = true) }.coerceAtLeast(0), false)
+        sp.onItemSelectedListener =
+            object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: android.widget.AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long,
+                ) {
+                    val pick = items.getOrNull(position) ?: return
+                    if (!pick.equals(saved, ignoreCase = true)) onPick(pick)
+                }
+
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            }
+        v.findViewById<TextView>(R.id.xv_label_radio_channel_note).text =
+            if (offline) {
+                "Connect to the server to pick from its channels. The server operator creates the radio channel."
+            } else {
+                "The server operator creates the radio channel; it only lists here if you may join it."
+            }
+    }
+
+    // Android's "Disable USB audio routing" developer option. Needed so a
+    // cable plugged into the radio does not hijack the phone's audio.
+    // Null when the hidden setting cannot be read.
+    private fun usbAudioRoutingDisabled(): Boolean? =
+        try {
+            android.provider.Settings.Secure
+                .getInt(pluginContext.contentResolver, "usb_audio_automatic_routing_disabled", 0) == 1
+        } catch (t: Throwable) {
+            null
+        }
+
     private fun wireMeshSection(v: View) {
         val meshSw = v.findViewById<Switch>(R.id.xv_switch_mesh_voice)
         meshSw.isChecked = controller.meshVoiceEnabled()

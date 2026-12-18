@@ -34,12 +34,15 @@ class XvCotListener(
     // Fired only for shares addressed to us (or broadcast); the plugin
     // raises a Join prompt. No-op by default.
     private val onChannelShare: (com.atakmap.android.xv.provisioning.XvChannelShare.ShareSignal) -> Unit = {},
+    // A radio bridge elsewhere published its status (`__xv_radio`).
+    private val onRadioStatus: (uid: String, status: com.atakmap.android.xv.radio.RadioCotStatus) -> Unit = { _, _ -> },
 ) {
     private val handler: CotDetailHandler =
         object : CotDetailHandler(
             setOf(
                 XvCotPublisher.DETAIL_NAME,
                 XvBridgeCotPublisher.DETAIL_NAME,
+                XvRadioCotPublisher.DETAIL_NAME,
                 com.atakmap.android.xv.provisioning.XvChannelShare.DETAIL_NAME,
             ),
         ) {
@@ -52,6 +55,7 @@ class XvCotListener(
                 return when (detail.elementName) {
                     XvCotPublisher.DETAIL_NAME -> handlePresence(event, detail)
                     XvBridgeCotPublisher.DETAIL_NAME -> handleBridgePresence(event, detail)
+                    XvRadioCotPublisher.DETAIL_NAME -> handleRadioStatus(event, detail)
                     com.atakmap.android.xv.provisioning.XvChannelShare.DETAIL_NAME -> handleShare(event)
                     else -> CommsMapComponent.ImportResult.IGNORE
                 }
@@ -125,6 +129,18 @@ class XvCotListener(
         val isBridging = xvb.getAttribute("bridging") == "true"
         registry.upsertBridgeState(uid, mumbleConnected, isBridging, System.currentTimeMillis())
         Log.d(TAG, "bridge CoT from uid=$uid mumbleConnected=$mumbleConnected bridging=$isBridging")
+        return CommsMapComponent.ImportResult.SUCCESS
+    }
+
+    private fun handleRadioStatus(
+        event: CotEvent,
+        d: CotDetail,
+    ): CommsMapComponent.ImportResult {
+        val uid = d.getAttribute("uid")?.takeIf { it.isNotBlank() } ?: event.uid ?: return CommsMapComponent.ImportResult.IGNORE
+        if (ourUid != null && uid == ourUid) return CommsMapComponent.ImportResult.SUCCESS
+        val attrs = d.attributes.associate { it.name to it.value }
+        val status = com.atakmap.android.xv.radio.RadioCotStatus.fromAttributes(attrs) ?: return CommsMapComponent.ImportResult.IGNORE
+        onRadioStatus(uid, status)
         return CommsMapComponent.ImportResult.SUCCESS
     }
 

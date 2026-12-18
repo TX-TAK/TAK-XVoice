@@ -48,6 +48,19 @@ class XvVoiceService : Service() {
     @Volatile
     private var plant: VoicePlant? = null
 
+    @Volatile
+    private var radioHost: RadioBridgeHost? = null
+
+    private fun radioHost(): RadioBridgeHost =
+        radioHost ?: synchronized(this) {
+            radioHost ?: RadioBridgeHost(
+                context = this,
+                monitor = { pcm, n -> plant().playMonitorPcm(pcm, n) },
+                onRxOpus = { opus -> fanOut { it.onRadioRxOpus(opus) } },
+                onLink = { link, reason -> fanOut { it.onRadioLink(link.name, reason) } },
+            ).also { radioHost = it }
+        }
+
     private fun plant(): VoicePlant =
         plant ?: synchronized(this) {
             plant ?: VoicePlant(context = this, callbacks = plantCallbacks).also {
@@ -552,6 +565,7 @@ class XvVoiceService : Service() {
             tag = "XvVoiceSvc",
             message = "onDestroy — releasing voice plant",
         )
+        radioHost?.stop()
         releaseVolumeKeyCapture()
         telecomHandler.removeCallbacks(pendingEndRunnable)
         // Cancel the watchdog BEFORE removing externalTeardownListener
@@ -2220,8 +2234,38 @@ class XvVoiceService : Service() {
 
             override fun teardown() {
                 assertAuthorizedCaller()
+                radioHost?.stop()
                 plant?.shutdown()
                 plant = null
+            }
+
+            override fun radioBridgeStart(
+                txModeWire: String?,
+                txTimeoutMs: Int,
+            ) {
+                assertAuthorizedCaller()
+                val mode = com.atakmap.android.xv.radio.TxMode.fromWire(txModeWire) ?: com.atakmap.android.xv.radio.TxMode.OFF
+                radioHost().start(mode, txTimeoutMs.toLong())
+            }
+
+            override fun radioBridgeStop() {
+                assertAuthorizedCaller()
+                radioHost?.stop()
+            }
+
+            override fun radioBridgeSetLevels(
+                rxPct: Int,
+                txPct: Int,
+                autoGain: Boolean,
+                noiseReduction: Boolean,
+            ) {
+                assertAuthorizedCaller()
+                radioHost().setLevels(rxPct, txPct, autoGain, noiseReduction)
+            }
+
+            override fun radioBridgeTxOpus(opus: ByteArray?) {
+                assertAuthorizedCaller()
+                if (opus != null) radioHost?.submitTxOpus(opus)
             }
         }
 
@@ -2329,13 +2373,16 @@ class XvVoiceService : Service() {
         // SamsungHardKeyReceiver (Samsung's native key mapping), so the
         // runtime broadcast reader and the foreground-KeyEvent relay
         // were removed. Mid-interface removal shifts transaction IDs.
+        // v7 → v8: additive — appended radioBridgeSetLevels.
+        // v6 → v7: additive — appended radioBridgeStart / radioBridgeStop /
+        // radioBridgeTxOpus and the listener's onRadioRxOpus / onRadioLink.
         // internal (not private): XvVoiceClient derives EXPECTED_API_VERSION
         // from this constant, so client and service can never skew within
         // one build — a runtime mismatch then always means a genuinely
         // stale installed APK, which is exactly what the probe exists to
         // catch. (The client warned on EVERY load for months when its own
         // copy sat at 1.)
-        internal const val AIDL_API_VERSION = 6
+        internal const val AIDL_API_VERSION = 8
 
         // Channel ids for the incoming-ring + active-call CallStyle
         // notifications live in NotificationChannels.kt. The service's

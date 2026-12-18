@@ -2,6 +2,14 @@ package com.atakmap.android.xv.plugin
 
 import android.content.SharedPreferences
 import com.atakmap.android.xv.audio.TptTone
+import com.atakmap.android.xv.radio.BridgeMeta
+import com.atakmap.android.xv.radio.RadioBridgeConfig
+import com.atakmap.android.xv.radio.RadioClass
+import com.atakmap.android.xv.radio.RadioInterfaceKind
+import com.atakmap.android.xv.radio.RadioService
+import com.atakmap.android.xv.radio.ToneSpec
+import com.atakmap.android.xv.radio.TxConditioner
+import com.atakmap.android.xv.radio.TxMode
 import com.atakmap.android.xv.transport.multicast.ChannelMulticastConfig
 import com.atakmap.android.xv.transport.multicast.LegacyCryptoPolicyMigration
 import com.atakmap.android.xv.transport.multicast.MulticastGroupDerivation
@@ -544,6 +552,71 @@ class XvSettings(
         }?.apply()
     }
 
+    // Radio bridge (RF interface) configuration. Stored as individual keys, enums by wire
+    // name so the on-disk values stay stable. The station ID is operator configuration
+    // (call sign / unit ID) and lives only here.
+    fun persistedRadioBridge(): RadioBridgeConfig {
+        val p = prefs() ?: return RadioBridgeConfig()
+        val service = RadioService.fromCode(p.getString(PREF_RB_SERVICE, null)) ?: RadioService.P97
+        val cls = RadioClass.fromWire(p.getString(PREF_RB_CLASS, null))?.takeIf { it in service.classes }
+            ?: service.defaultClass
+        return RadioBridgeConfig(
+            enabled = p.getBoolean(PREF_RB_ENABLED, false),
+            netName = p.getString(PREF_RB_NET, "") ?: "",
+            bridgeId = p.getString(PREF_RB_ID, null)?.takeIf { BridgeMeta.isValidId(it) } ?: "B1",
+            service = service,
+            radioClass = cls,
+            stationId = p.getString(PREF_RB_STATION, "") ?: "",
+            channelLabel = p.getString(PREF_RB_CHANNEL_LABEL, "") ?: "",
+            tone = ToneSpec.parse(p.getString(PREF_RB_TONE, null)) ?: ToneSpec.None,
+            txMode = TxMode.fromWire(p.getString(PREF_RB_TX, null)) ?: service.defaultTx,
+            radioChannel = p.getString(PREF_RB_RADIO_CHANNEL, "") ?: "",
+            iface = RadioInterfaceKind.fromWire(p.getString(PREF_RB_IFACE, null)) ?: RadioInterfaceKind.USB_CABLE,
+            txTimeoutSec = RadioBridgeConfig.clampTimeout(p.getInt(PREF_RB_TIMEOUT, 60)),
+            rxLevelPct = RadioBridgeConfig.clampLevel(p.getInt(PREF_RB_RX_LEVEL, RadioBridgeConfig.DEFAULT_RX_LEVEL_PCT)),
+            txLevelPct = RadioBridgeConfig.clampLevel(p.getInt(PREF_RB_TX_LEVEL, TxConditioner.DEFAULT_LEVEL_PCT)),
+            radioSlot = if (p.getInt(PREF_RB_SLOT, 2) == 1) 1 else 2,
+            autoGain = p.getBoolean(PREF_RB_AGC, true),
+            noiseReduction = p.getBoolean(PREF_RB_NR, true),
+        )
+    }
+
+    /** What the radio channel displaced from a voice slot ("slot|name"); restored when the bridge goes off. */
+    fun persistedRadioDisplaced(): RadioChannelPin.Displaced? {
+        val raw = prefs()?.getString(PREF_RB_DISPLACED, null) ?: return null
+        val i = raw.indexOf('|')
+        val slot = raw.substring(0, i.coerceAtLeast(0)).toIntOrNull() ?: return null
+        return RadioChannelPin.Displaced(slot, raw.substring(i + 1))
+    }
+
+    fun persistRadioDisplaced(d: RadioChannelPin.Displaced?) {
+        val e = prefs()?.edit() ?: return
+        if (d == null) e.remove(PREF_RB_DISPLACED) else e.putString(PREF_RB_DISPLACED, "${d.slot}|${d.name}")
+        e.apply()
+    }
+
+    fun persistRadioBridge(cfg: RadioBridgeConfig) {
+        prefs()?.edit()
+            ?.putBoolean(PREF_RB_ENABLED, cfg.enabled)
+            ?.putString(PREF_RB_ID, cfg.bridgeId)
+            ?.putString(PREF_RB_NET, cfg.netName.trim())
+            ?.putString(PREF_RB_SERVICE, cfg.service.code)
+            ?.putString(PREF_RB_CLASS, cfg.radioClass.wire)
+            ?.putString(PREF_RB_STATION, cfg.stationId.trim())
+            ?.putString(PREF_RB_CHANNEL_LABEL, cfg.channelLabel.trim())
+            ?.putString(PREF_RB_TONE, cfg.tone.wire)
+            ?.putString(PREF_RB_TX, cfg.txMode.wire)
+            ?.putString(PREF_RB_RADIO_CHANNEL, cfg.radioChannel.trim())
+            ?.putString(PREF_RB_IFACE, cfg.iface.wire)
+            ?.putInt(PREF_RB_TIMEOUT, cfg.txTimeoutSec)
+            ?.putInt(PREF_RB_RX_LEVEL, cfg.rxLevelPct)
+            ?.putInt(PREF_RB_TX_LEVEL, cfg.txLevelPct)
+            ?.putInt(PREF_RB_SLOT, if (cfg.radioSlot == 1) 1 else 2)
+            ?.putBoolean(PREF_RB_AGC, cfg.autoGain)
+            ?.putBoolean(PREF_RB_NR, cfg.noiseReduction)
+            ?.apply()
+    }
+
     fun sealedMeshKeyVault(): ByteArray? {
         val enc = prefs()?.getString(PREF_MESH_KEY_VAULT, null)?.takeIf { it.isNotBlank() } ?: return null
         return try {
@@ -560,6 +633,26 @@ class XvSettings(
 
         // Persistent keys.
         private const val PREF_AINA_MAC = "aina_mac"
+
+        // Radio bridge. Do NOT change the string values: they are the on-disk keys.
+        private const val PREF_RB_ENABLED = "radio_bridge_enabled"
+        private const val PREF_RB_NET = "radio_bridge_net_name"
+        private const val PREF_RB_ID = "radio_bridge_id"
+        private const val PREF_RB_SERVICE = "radio_bridge_service"
+        private const val PREF_RB_CLASS = "radio_bridge_class"
+        private const val PREF_RB_STATION = "radio_bridge_station_id"
+        private const val PREF_RB_CHANNEL_LABEL = "radio_bridge_channel_label"
+        private const val PREF_RB_TONE = "radio_bridge_tone"
+        private const val PREF_RB_TX = "radio_bridge_tx_mode"
+        private const val PREF_RB_RADIO_CHANNEL = "radio_bridge_radio_channel"
+        private const val PREF_RB_IFACE = "radio_bridge_iface"
+        private const val PREF_RB_TIMEOUT = "radio_bridge_tx_timeout_sec"
+        private const val PREF_RB_RX_LEVEL = "radio_bridge_rx_level_pct"
+        private const val PREF_RB_TX_LEVEL = "radio_bridge_tx_level_pct"
+        private const val PREF_RB_SLOT = "radio_bridge_slot"
+        private const val PREF_RB_AGC = "radio_bridge_agc"
+        private const val PREF_RB_NR = "radio_bridge_noise_reduction"
+        private const val PREF_RB_DISPLACED = "radio_bridge_displaced"
 
         // v2 supersedes the dev-only v1 flag, which preserved explicit PREFERRED.
         private const val PREF_MESH_POLICY_MIGRATED = "xv_mesh_policy_enforced_v2"
