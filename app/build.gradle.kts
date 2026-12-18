@@ -156,8 +156,8 @@ android {
         // TPP / portal listings can't tell the new APK from the
         // previous one, and devices may keep the cached old APK on
         // plugin sync.
-        versionCode = 36
-        versionName = "1.1.6"
+        versionCode = 37
+        versionName = "1.2.0"
 
         // Only the ABIs ATAK itself ships for; the radio-bridge native
         // library is built for these.
