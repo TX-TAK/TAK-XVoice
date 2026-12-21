@@ -28,6 +28,14 @@ Concentus (pure-Java Opus codec)
            on the JVM without an NDK toolchain. Wrapped by
            ConcentusOpusEncoder / ConcentusOpusDecoder.
 
+libsbc (SBC audio codec)
+  Source:  https://github.com/google/libsbc
+  License: Apache License 2.0
+  Use:     Vendored unmodified under app/src/main/cpp/third_party/libsbc
+           (upstream commit 6e50565) and built into libxvsbc.so. Encodes
+           and decodes the SBC audio of the Bluetooth handheld radio
+           bridge (NativeSbcCodec).
+
 Protocol Buffers (protobuf-javalite)
   Source:  https://github.com/protocolbuffers/protobuf
   License: BSD-3-Clause

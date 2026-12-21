@@ -3,9 +3,8 @@ package com.atakmap.android.xv.radio.bt
 /**
  * SBC (the Bluetooth A2DP sub-band codec) as the Benshi audio channel uses
  * it: 32 kHz mono. Android has no public SBC encoder or decoder, so the
- * implementation is native and still to be added (candidate: Google's
- * libsbc, licence to be checked against the Apache-2.0 rule in the radio
- * bridge design). This interface lets the bridge and its tests run without it.
+ * implementation is native ([NativeSbcCodec], Google's libsbc). This
+ * interface lets the bridge and its JVM tests run without it.
  *
  * [encode] and [decode] are called from different threads (transmit and
  * receive), so an implementation keeps separate encoder and decoder state.

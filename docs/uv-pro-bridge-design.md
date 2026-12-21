@@ -1,6 +1,7 @@
 # Bluetooth handheld bridge (BTECH UV-PRO class) — design notes
 
 **Status: started, not built against the ATAK SDK, not tested on a radio.**
+The transmit chain was checked end to end off-device (below).
 Branch `feat/uv-pro-bt-bridge`. This is the second `RadioInterface`
 foreseen in [the radio bridge design](radio-bridge-design.md): a handheld
 that XV reaches over Bluetooth instead of a USB audio cable.
@@ -80,15 +81,44 @@ Open until tested on a radio. What is known:
 |---|---|
 | `radio/bt/BenshiAudioFrames.kt` | Audio channel framing, encoder and streaming decoder |
 | `radio/bt/KissFrames.kt` | KISS framing, encoder and streaming decoder |
-| `radio/bt/SbcCodec.kt` | SBC codec interface; native implementation still to add |
+| `radio/bt/SbcCodec.kt`, `NativeSbcCodec.kt`, `cpp/xvsbc.c` | SBC codec: Google's libsbc (Apache-2.0), vendored in `cpp/third_party/libsbc` |
 | `radio/bt/LinearResampler.kt` | 48 kHz bridge audio to and from the radio's 32 kHz |
 | `radio/bt/BtRadioLink.kt`, `AndroidRfcommLink.kt` | The socket, abstracted for tests |
 | `radio/bt/BenshiBtRadio.kt` | The `RadioInterface`: drops audio unless keyed, paces transmit, un-keys on close |
 | `radio/RadioBridgeEngine.kt` | Keys PTT-capable radios directly, without the tone |
 
+## Off-device check (December 2026)
+
+Built the native codec for a Linux host and ran it from the JVM: a 1 kHz
+tone at 48 kHz went through `BenshiBtRadio` (resample, libsbc, framing)
+and the resulting stream, unframed, was decoded by ffmpeg's independent
+SBC decoder as a 1 kHz tone at the right level (39 dB SNR). ffmpeg's
+encoder output decoded through `NativeSbcCodec` at 62 dB SNR. Frames are
+40 bytes (32 kHz mono, 8 subbands, 16 blocks, bitpool 16), 248 messages
+per second of audio. This proves the codec and framing agree with
+benlink's description, not that the radio accepts them.
+
+## Why not the radio's Bluetooth speaker-mic profile
+
+The radio pairs with Bluetooth speaker mics, where the radio is the
+audio gateway and the mic is the hands-free unit. A phone app cannot play
+the hands-free role on stock Android (that profile role is system-only
+and off on phones), so the bridge uses the radio's own audio channel.
+
+## What the radio reports
+
+The command channel exposes, per memory channel: receive and transmit
+frequency, modulation, CTCSS/DCS tones, power, bandwidth and a 10-character
+name; the radio status gives the current channel; the APRS beacon settings
+hold a 6-character callsign. Channel and status changes arrive as events.
+These map onto `RadioSettingsSnapshot` (frequency, tone, channel label,
+power, bandwidth), so the bridge's CoT fields entered by hand today could
+be filled from the radio, read-only.
+
 ## Next steps
 
-1. Native SBC encoder and decoder (licence must fit Apache-2.0).
+1. Build with the ATAK SDK and the pinned NDK (the three gates); this
+   branch has only been compiled off-device.
 2. On a real UV-PRO: list its SDP service UUIDs, find the audio channel,
    confirm framing, SBC parameters and that `0x01` un-keys.
 3. Concurrency tests with BTECH's app connected: BLE only, Classic only,
