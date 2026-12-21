@@ -75,6 +75,15 @@ each reference are noted inline in the XV source.
     retry conventions. License: MIT. Referenced for the 3-attempt
     connect-burst pattern.
 
+  - benlink (https://github.com/khusmann/benlink), version 0.1.1 —
+    unofficial documentation of the Benshi Bluetooth protocol used by
+    BTECH UV-PRO class handhelds. Referenced for the audio channel's
+    framing (0x7E flags, 0x7D escaping, audio / end / ack message
+    types) and SBC parameters (BenshiAudioFrames, SbcCodec). License:
+    Apache-2.0. No code copied. If its code is later ported, this
+    entry moves to the bundled section with its copyright and license
+    notice and a statement that the port is a derived work.
+
 ============================================================
 Vendor-supplied documentation
 ============================================================

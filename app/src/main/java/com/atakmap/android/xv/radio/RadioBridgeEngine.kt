@@ -9,6 +9,11 @@ import com.atakmap.android.xv.audio.OpusEncoder
  * keyer + keep-alive tone -> radio transmit. Pure so the timing rules are
  * unit-tested with a fake radio.
  *
+ * A radio with [RadioCapability.PTT_CONTROL] (a Bluetooth handheld) is keyed
+ * with [RadioInterface.setKeyed] for exactly the span the keep-alive tone
+ * would cover, and gets no tone: the tone only exists to hold an
+ * audio-triggered cable keyed.
+ *
  * Threading: [onRxAudio] runs on the radio's receive thread; [submitTxOpus]
  * on the caller's thread; [tick] on one pump thread, every few milliseconds.
  * Squelch, keyer and link state are shared by the first and last, and are
@@ -35,6 +40,8 @@ class RadioBridgeEngine(
     }
 
     private val frame = encoder.frameSamples
+    private val hostPtt = RadioCapability.PTT_CONTROL in radio.capabilities
+    private var pttAsserted = false
     private val stateLock = Any()
     private val keyer = Keyer(timeoutMs = txTimeoutMs)
     private val tone = KeepAliveTone()
@@ -78,6 +85,7 @@ class RadioBridgeEngine(
                 if (rxOpen) endRx()
                 synchronized(txQueue) { txQueue.clear() }
                 keyer.reset()
+                pttAsserted = false
             }
             publish(reason)
         }
@@ -174,6 +182,11 @@ class RadioBridgeEngine(
             // Cut by the time limit, or the channel is busy so this speech cannot go out: do not send it late.
             synchronized(txQueue) { txQueue.clear() }
         }
+        if (hostPtt && out.toneOn != pttAsserted) {
+            // Key before the first frame goes out; un-key as soon as the tail ends.
+            pttAsserted = out.toneOn
+            radio.setKeyed(pttAsserted)
+        }
         if (out.toneOn || out.speechOpen) pump(out)
         publish(null)
     }
@@ -190,7 +203,7 @@ class RadioBridgeEngine(
                     System.arraycopy(speech, 0, f, 0, frame)
                 }
             }
-            if (out.toneOn) tone.mixInto(f, frame)
+            if (out.toneOn && !hostPtt) tone.mixInto(f, frame)
             radio.writeTxAudio(f, frame)
         }
     }
